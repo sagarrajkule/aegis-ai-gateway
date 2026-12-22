@@ -52,6 +52,13 @@ const schema = z.object({
   DEFAULT_PII_MODE: z.enum(PII_MODES).default("redact-and-restore"),
   DEFAULT_CACHE_CONTROL: z.enum(CACHE_CONTROLS).default("default"),
   PII_ENTITY_TYPES: optionalString,
+  /** Presidio Analyzer-compatible endpoint for model-based PERSON/LOCATION detection (off when unset). */
+  PII_NER_URL: optionalString,
+  PII_NER_TIMEOUT_MS: z.coerce.number().int().positive().default(500),
+  PII_NER_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.7),
+  PII_NER_LANGUAGE: z.string().default("en"),
+  /** Refuse requests (503) when the detector fails, instead of falling back to regex-only redaction. */
+  PII_NER_FAIL_CLOSED: bool.default("false"),
 
   CACHE_ENABLED: bool.default("true"),
   CACHE_TTL_SECONDS: z.coerce.number().int().positive().default(3600),

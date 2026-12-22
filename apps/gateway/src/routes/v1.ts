@@ -14,6 +14,7 @@ import {
 import { resolveOptions } from "../pipeline/options.js";
 import { extractApiKey } from "../services/auth.js";
 import { budgetUnavailable } from "../services/budget.js";
+import { addModelDetectedPii } from "../services/ner.js";
 import { UpstreamError } from "../providers/types.js";
 import { withRedisDeadline } from "../redis.js";
 import type { AppEnv, Deps } from "../types.js";
@@ -143,6 +144,11 @@ export function v1Routes(deps: Deps) {
         );
 
       const vault = new PiiVault(deps.config.piiEntityTypes);
+      if (opts.piiMode !== "off")
+        await addModelDetectedPii(deps, vault, inputs, {
+          requestId: ev.id,
+          signal: c.req.raw.signal,
+        });
       const sent = opts.piiMode === "off" ? inputs : inputs.map((s) => vault.redact(s));
       ev.piiTypes = vault.stats;
       ev.piiCount = Object.values(ev.piiTypes).reduce((a, b) => a + b, 0);

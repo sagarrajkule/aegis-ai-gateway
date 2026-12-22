@@ -53,6 +53,14 @@ services:
       redis: { condition: service_healthy }
     restart: unless-stopped
 
+  # Optional model-based PII detection (names, places). Enable with:
+  #   PII_NER_URL=http://presidio:3000 docker compose --profile ner up -d
+  presidio:
+    image: mcr.microsoft.com/presidio-analyzer:latest
+    profiles: [ner]
+    ports: ["5002:3000"]
+    restart: unless-stopped
+
   worker:
     build: { context: ., dockerfile: docker/worker.Dockerfile }
     image: aegis-worker:local

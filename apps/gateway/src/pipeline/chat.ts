@@ -15,6 +15,7 @@ import {
   encodeSse,
   estimateMessagesTokens,
   estimateTokens,
+  messageTexts,
   redactMessages,
   restoreCompletion,
   scoreComplexity,
@@ -27,6 +28,7 @@ import { GatewayError, errors } from "../errors.js";
 import { UpstreamError } from "../providers/types.js";
 import { RedisUnavailableError, withRedisDeadline } from "../redis.js";
 import { budgetUnavailable } from "../services/budget.js";
+import { addModelDetectedPii } from "../services/ner.js";
 import type { CacheScope } from "../services/cache.js";
 import { isSandboxKey, normalizeClientIp } from "../services/sandbox.js";
 import type { AppEnv, Deps } from "../types.js";
@@ -272,6 +274,17 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
 
     // 2. PII redaction (values live only in this request's RAM vault).
     const vault = new PiiVault(config.piiEntityTypes);
+    if (opts.piiMode !== "off")
+      await addModelDetectedPii(
+        deps,
+        vault,
+        [
+          ...messageTexts(body.messages),
+          body.user ?? "",
+          ...(body.tools ?? []).map((t) => t.function?.description ?? ""),
+        ],
+        { requestId: ev.id, signal: c.req.raw.signal },
+      );
     const messages = opts.piiMode === "off" ? body.messages : redactMessages(body.messages, vault);
     // Other free-text fields that are forwarded upstream.
     const redactedExtras: Pick<ChatCompletionRequest, "user" | "tools"> = {};

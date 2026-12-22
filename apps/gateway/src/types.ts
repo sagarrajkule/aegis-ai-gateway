@@ -9,6 +9,7 @@ import type { BudgetGuard } from "./services/budget.js";
 import type { ResponseCache } from "./services/cache.js";
 import type { CircuitBreaker } from "./services/circuit-breaker.js";
 import type { Metrics } from "./services/metrics.js";
+import type { NerDetector } from "./services/ner.js";
 import type { RateLimiter } from "./services/ratelimit.js";
 import type { SandboxGuard } from "./services/sandbox.js";
 import type { TelemetryPublisher } from "./services/telemetry.js";
@@ -27,6 +28,7 @@ export interface Deps {
   breaker: CircuitBreaker;
   cache: ResponseCache;
   telemetry: TelemetryPublisher;
+  ner: NerDetector | null;
   metrics: Metrics;
 }
 

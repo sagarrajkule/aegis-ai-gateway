@@ -21,6 +21,7 @@ import { createEmbedder } from "./services/embeddings.js";
 import { Metrics } from "./services/metrics.js";
 import { RateLimiter } from "./services/ratelimit.js";
 import { SandboxGuard, isSandboxKey } from "./services/sandbox.js";
+import { NerDetector } from "./services/ner.js";
 import { TelemetryPublisher } from "./services/telemetry.js";
 import type { Deps } from "./types.js";
 
@@ -138,6 +139,14 @@ export async function buildDeps(
       redisTimeoutMs: config.REDIS_COMMAND_TIMEOUT_MS,
     }),
     metrics,
+    ner: config.PII_NER_URL
+      ? new NerDetector(config.PII_NER_URL, {
+          timeoutMs: config.PII_NER_TIMEOUT_MS,
+          minScore: config.PII_NER_MIN_SCORE,
+          language: config.PII_NER_LANGUAGE,
+          types: config.piiEntityTypes,
+        })
+      : null,
   };
 }
 
