@@ -100,9 +100,9 @@ aegis-ai-gateway/
 │   │   │   ├── routes/           # v1.ts (OpenAI API + auth), admin.ts, health.ts
 │   │   │   └── services/         # auth, budget, cache, circuit-breaker, embeddings, metrics,
 │   │   │                         # ratelimit, sandbox, telemetry
-│   │   └── test/                 # gateway.test.ts, providers.test.ts, redis-down.test.ts
+│   │   └── test/                 # gateway, admin, providers, redis-down, ner tests
 │   ├── worker/           # Redis Streams → Postgres consumer, log retention, health/metrics server
-│   └── dashboard/        # Next.js 15 app router
+│   └── dashboard/        # Next.js 15 app router (tests in test/)
 │       └── src/
 │           ├── app/(console)/    # authenticated pages: overview, keys, logs, providers, playground
 │           ├── app/sandbox/      # public sandbox page (no login)
@@ -469,15 +469,15 @@ All configuration is environment variables, validated with zod at startup (`apps
 
 | Group      | Variables                                                                                                                                                                 |
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Core       | `DATABASE_URL`, `REDIS_URL`, `ADMIN_API_KEY` (≥ 16 chars), `PORT`, `LOG_LEVEL`, `CORS_ORIGINS`, `RUN_MIGRATIONS`                                                          |
-| Providers  | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `*_BASE_URL`, `ENABLE_MOCK_PROVIDER`, `MODEL_CATALOG_JSON`                                                       |
+| Core       | `DATABASE_URL`, `DATABASE_POOL_MAX`, `REDIS_URL`, `ADMIN_API_KEY` (≥ 16 chars), `PORT`, `HOST`, `LOG_LEVEL`, `CORS_ORIGINS`, `RUN_MIGRATIONS`, `MAX_REQUEST_BODY_BYTES`   |
+| Providers  | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `*_BASE_URL`, `OPENAI_ORGANIZATION`, `ENABLE_MOCK_PROVIDER`, `MODEL_CATALOG_JSON`                                |
 | Defaults   | `DEFAULT_ROUTING_POLICY`, `DEFAULT_PII_MODE`, `DEFAULT_CACHE_CONTROL`, `PII_ENTITY_TYPES`, `PII_NER_*`                                                                    |
-| Cache      | `CACHE_ENABLED`, `CACHE_TTL_SECONDS`, `SEMANTIC_CACHE_ENABLED`, `SEMANTIC_CACHE_THRESHOLD`, `SEMANTIC_CACHE_EMBEDDINGS`                                                   |
+| Cache      | `CACHE_ENABLED`, `CACHE_TTL_SECONDS`, `SEMANTIC_CACHE_ENABLED`, `SEMANTIC_CACHE_THRESHOLD`, `SEMANTIC_CACHE_EMBEDDINGS`, `SEMANTIC_CACHE_EMBEDDING_MODEL`                 |
 | Resilience | `UPSTREAM_TIMEOUT_MS`, `MAX_FAILOVER_ATTEMPTS`, `BUDGET_RESERVE_OUTPUT_TOKENS`, `CIRCUIT_BREAKER_*`, `REDIS_COMMAND_TIMEOUT_MS`                                           |
 | Bootstrap  | `BOOTSTRAP_VIRTUAL_KEY`, `SEED_DEMO_DATA`                                                                                                                                 |
 | Sandbox    | `SANDBOX_VIRTUAL_KEY`, `SANDBOX_REQUESTS_PER_HOUR`, `SANDBOX_MAX_TOKENS`, `SANDBOX_MAX_INPUT_TOKENS`, `SANDBOX_MODELS`, `SANDBOX_RPM_LIMIT`, `SANDBOX_MONTHLY_BUDGET_USD` |
-| Worker     | `WORKER_PORT`, `WORKER_BATCH_SIZE`, `LOG_RETENTION_DAYS`                                                                                                                  |
-| Dashboard  | `GATEWAY_URL`, `ADMIN_API_KEY`, `DASHBOARD_PASSWORD`, `DASHBOARD_SESSION_SECRET`, `SANDBOX_VIRTUAL_KEY`, `SANDBOX_CLIENT_IP_HEADER`                                       |
+| Worker     | `WORKER_PORT`, `WORKER_BATCH_SIZE`, `WORKER_GROUP`, `WORKER_CONSUMER`, `WORKER_BLOCK_MS`, `WORKER_CLAIM_IDLE_MS`, `LOG_RETENTION_DAYS`                                    |
+| Dashboard  | `GATEWAY_URL`, `ADMIN_API_KEY`, `DASHBOARD_PASSWORD`, `DASHBOARD_SESSION_SECRET`, `SANDBOX_VIRTUAL_KEY`, `SANDBOX_CLIENT_IP_HEADER`, `DASHBOARD_INSECURE_COOKIES`         |
 
 The mock provider turns on automatically only when no real provider key is set and `NODE_ENV` is not `production`.
 
@@ -549,18 +549,24 @@ curl -s localhost:8080/admin/pii/preview -H "Authorization: Bearer $ADMIN_API_KE
 
 Test map:
 
-| File                                   | Covers                                                                                                              |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| `packages/core/src/pii/pii.test.ts`    | Detectors, validators, vault, stream rehydration at every chunk size                                                |
-| `packages/core/src/routing.test.ts`    | Complexity scoring and policy routing                                                                               |
-| `packages/core/src/sse.test.ts`        | SSE parsing                                                                                                         |
-| `packages/db/src/seed.test.ts`         | Seeder output and idempotency                                                                                       |
-| `apps/gateway/test/gateway.test.ts`    | End-to-end pipeline: auth, limits, PII (JSON + SSE split placeholders), cache, failover, outage simulation, sandbox |
-| `apps/gateway/test/providers.test.ts`  | Anthropic and Gemini usage extraction (streaming and non-streaming)                                                 |
-| `apps/gateway/test/redis-down.test.ts` | Fail-open with Redis unreachable (chat, SSE, embeddings, `/readyz`)                                                 |
-| `apps/worker/test/consumer.test.ts`    | Stream → Postgres batching and poison handling                                                                      |
+| File                                    | Covers                                                                                                              |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `packages/core/src/pii/pii.test.ts`     | Detectors, validators, vault, stream rehydration at every chunk size                                                |
+| `packages/core/src/routing.test.ts`     | Complexity scoring and policy routing                                                                               |
+| `packages/core/src/sse.test.ts`         | SSE parsing                                                                                                         |
+| `packages/db/src/seed.test.ts`          | Seeder output and idempotency                                                                                       |
+| `packages/db/src/stats.test.ts`         | Dashboard stats queries, log filters and cursor, retention pruning                                                  |
+| `apps/gateway/test/gateway.test.ts`     | End-to-end pipeline: auth, limits, PII (JSON + SSE split placeholders), cache, failover, outage simulation, sandbox |
+| `apps/gateway/test/providers.test.ts`   | OpenAI, Anthropic and Gemini adapters: request shape, usage extraction, errors                                      |
+| `apps/gateway/test/redis-down.test.ts`  | Fail-open with Redis unreachable (chat, SSE, embeddings, `/readyz`)                                                 |
+| `apps/gateway/test/admin.test.ts`       | Admin API: key lifecycle, validation, stats, log pagination, providers, models, config, cache flush                 |
+| `apps/gateway/test/ner.test.ts`         | Optional Presidio detector: names/locations, fail-open and fail-closed                                              |
+| `apps/worker/test/consumer.test.ts`     | Stream → Postgres batching and poison handling                                                                      |
+| `apps/worker/test/consumer.int.test.ts` | Worker loop on live Redis/Postgres: ack, reclaim from crashed consumers, retry, bad-row drop                        |
+| `apps/dashboard/test/lib.test.ts`       | Session signing/expiry, header relay, SSE reader, formatters                                                        |
+| `apps/dashboard/test/routes.test.ts`    | Login/logout, middleware, admin proxy, playground relay, sandbox limits                                             |
 
-**CI** (`.github/workflows/ci.yml`) runs on every PR: install, format check, lint, typecheck, migrate, test, build (with Postgres and Redis Stack services), Docker image builds for all three services, and `terraform fmt/validate` for AWS and GCP. **Release** (`release.yml`) publishes images to GHCR on `v*` tags.
+**CI** (`.github/workflows/ci.yml`) runs on every PR: install, format check, lint, typecheck, migrate, tests with coverage (fails below the floor in `vitest.config.ts`), build (with Postgres and Redis Stack services), Docker image builds for all three services, and `terraform fmt/validate` for AWS and GCP. **Release** (`release.yml`) publishes images to GHCR on `v*` tags.
 
 ---
 
