@@ -61,7 +61,9 @@ export class NerDetector {
             signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           });
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          found = (await res.json()) as AnalyzerResult[];
+          const json: unknown = await res.json();
+          if (!Array.isArray(json)) throw new Error("unexpected analyzer response");
+          found = json as AnalyzerResult[];
         } catch (err) {
           throw new NerUnavailableError(`PII detector unavailable: ${(err as Error).message}`);
         }
