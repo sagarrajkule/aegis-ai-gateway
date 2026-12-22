@@ -67,7 +67,6 @@ Read this when you come back to the project after a break. It records what the o
 - **Abandoned budget reservations.** If a gateway process crashes mid-request, its reservation is never settled or refunded and stays counted until the monthly counter resets.
 - **Budget overestimate.** Reservations price the most expensive model a request might fail over to, so a key close to its limit can be refused slightly early.
 - **Regex PII detection** finds structured data (emails, phones, cards, IDs, keys). Names and places need the optional Presidio detector, which still misses some street addresses.
-- **`TRUST_PROXY`** is accepted in `apps/gateway/src/config.ts` but not used anywhere.
 - **Sandbox per-IP limit** depends on the proxy-appended last value of `X-Forwarded-For` (or `SANDBOX_CLIENT_IP_HEADER`); a misconfigured proxy chain weakens it.
 
 ---
@@ -78,7 +77,6 @@ Read this when you come back to the project after a break. It records what the o
 | ------------------------------------------------- | ------------------------------------------------------------- |
 | Test with real OpenAI, Anthropic and Gemini keys  | Deliberately skipped so far; needs at least one real API key. |
 | Validate `DEPLOY.md` on the real managed services | Needs Upstash Redis and Neon or Supabase connection URLs.     |
-| Decide on `TRUST_PROXY`                           | Remove it, or use it for client-IP handling.                  |
 | Reclaim abandoned budget reservations             | Would need reservation expiry or a sweeper.                   |
 | Raise coverage floor                              | Raise the thresholds in `vitest.config.ts` as coverage grows. |
 

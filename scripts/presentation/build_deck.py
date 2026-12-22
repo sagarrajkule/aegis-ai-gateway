@@ -240,7 +240,6 @@ bullets(s, [
     "Not yet tested with real OpenAI / Anthropic / Gemini keys",
     "DEPLOY.md not yet run on real Upstash, Neon or Supabase",
     "Crashed requests can leave a budget reservation counted until the month resets",
-    "TRUST_PROXY setting is parsed but unused",
     "Details: docs/MAINTAINER_NOTES.md · docs/PROJECT_GUIDE.md · README.md · DEPLOY.md",
 ])
 
