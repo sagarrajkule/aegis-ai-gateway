@@ -46,6 +46,7 @@ services:
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-change-me}
       SANDBOX_VIRTUAL_KEY: ${SANDBOX_VIRTUAL_KEY:-ag-test-DevSandboxKey0000000000000000000}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      PII_NER_URL: ${PII_NER_URL:-}
     # Loopback only: the defaults below are well-known development credentials.
     ports: ["127.0.0.1:8080:8080"]
     depends_on:
@@ -58,7 +59,8 @@ services:
   presidio:
     image: mcr.microsoft.com/presidio-analyzer:latest
     profiles: [ner]
-    ports: ["5002:3000"]
+    # Loopback only: the analyzer has no authentication.
+    ports: ["127.0.0.1:5002:3000"]
     restart: unless-stopped
 
   worker:
