@@ -22,7 +22,7 @@ const schema = z.object({
   REDIS_URL: z.string().default("redis://localhost:6379"),
   // Per-operation deadline on the request path; on timeout the gateway fails open (see README).
   REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().positive().default(200),
-  RUN_MIGRATIONS: bool.default("true"),
+  RUN_MIGRATIONS: bool.default(true),
 
   ADMIN_API_KEY: z.string().min(16, "ADMIN_API_KEY must be at least 16 characters"),
   METRICS_TOKEN: optionalString,
@@ -59,11 +59,11 @@ const schema = z.object({
   PII_NER_MIN_SCORE: z.coerce.number().min(0).max(1).default(0.7),
   PII_NER_LANGUAGE: z.string().default("en"),
   /** Refuse requests (503) when the detector fails, instead of falling back to regex-only redaction. */
-  PII_NER_FAIL_CLOSED: bool.default("false"),
+  PII_NER_FAIL_CLOSED: bool.default(false),
 
-  CACHE_ENABLED: bool.default("true"),
+  CACHE_ENABLED: bool.default(true),
   CACHE_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
-  SEMANTIC_CACHE_ENABLED: bool.default("true"),
+  SEMANTIC_CACHE_ENABLED: bool.default(true),
   SEMANTIC_CACHE_THRESHOLD: z.coerce.number().min(0.5).max(1).default(0.94),
   SEMANTIC_CACHE_EMBEDDINGS: z.enum(["local", "openai", "gemini"]).default("local"),
   SEMANTIC_CACHE_EMBEDDING_MODEL: optionalString,
@@ -75,7 +75,7 @@ const schema = z.object({
   TELEMETRY_STREAM_MAXLEN: z.coerce.number().int().positive().default(1_000_000),
 
   BOOTSTRAP_VIRTUAL_KEY: optionalString,
-  SEED_DEMO_DATA: bool.default("false"),
+  SEED_DEMO_DATA: bool.default(false),
 
   // Public sandbox: a key created on boot and held server-side by the dashboard's /sandbox page.
   SANDBOX_VIRTUAL_KEY: optionalString,

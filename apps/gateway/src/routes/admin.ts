@@ -44,7 +44,7 @@ const keyFields = {
   allowedModels: z.array(z.string().min(1)).max(100),
   routingPolicy: z.enum(ROUTING_POLICIES).nullable(),
   piiMode: z.enum(PII_MODES).nullable(),
-  metadata: z.record(z.unknown()),
+  metadata: z.record(z.string(), z.unknown()),
   expiresAt: z.string().datetime({ offset: true }).nullable(),
 };
 const createKeySchema = z

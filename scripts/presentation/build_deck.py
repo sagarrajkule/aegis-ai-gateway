@@ -217,8 +217,8 @@ bullets(s, [
 s = slide("Quality and performance")
 table(s, [
     ["Measure", "Result"],
-    ["Tests", "114 unit + integration tests against real Postgres and Redis"],
-    ["Coverage", "~86% lines, 79% branches, 95% functions; CI fails below the floor"],
+    ["Tests", "116 unit + integration tests against real Postgres and Redis"],
+    ["Coverage", "~84% lines, 68% branches, 85% functions; CI fails below the floor"],
     ["Gateway latency, cache miss + PII", "p50 4.6 ms · p95 10.6 ms (gateway share p50 1.4 ms)"],
     ["Exact cache hit", "p50 1.2 ms · p95 2.0 ms"],
     ["CI", "format · lint · typecheck · migrate · tests with coverage · build · Docker · Terraform"],

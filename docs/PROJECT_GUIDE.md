@@ -563,6 +563,7 @@ Test map:
 | `apps/gateway/test/redis-down.test.ts`  | Fail-open with Redis unreachable (chat, SSE, embeddings, `/readyz`)                                                 |
 | `apps/gateway/test/admin.test.ts`       | Admin API: key lifecycle, validation, stats, log pagination, providers, models, config, cache flush                 |
 | `apps/gateway/test/ner.test.ts`         | Optional Presidio detector: names/locations, fail-open and fail-closed                                              |
+| `apps/gateway/test/env-example.test.ts` | `.env.example` parses as Docker Compose expects and is a valid gateway config as copied                             |
 | `apps/worker/test/consumer.test.ts`     | Stream → Postgres batching and poison handling                                                                      |
 | `apps/worker/test/consumer.int.test.ts` | Worker loop on live Redis/Postgres: ack, reclaim from crashed consumers, retry, bad-row drop                        |
 | `apps/dashboard/test/lib.test.ts`       | Session signing/expiry, header relay, SSE reader, formatters                                                        |

@@ -48,7 +48,7 @@ const chatSchema = z
     model: z.string().min(1),
     messages: z.array(messageSchema).min(1, "messages must contain at least one message"),
     stream: z.boolean().optional(),
-    n: z.literal(1, { errorMap: () => ({ message: "Only n=1 is supported" }) }).nullish(),
+    n: z.literal(1, { error: "Only n=1 is supported" }).nullish(),
     temperature: z.number().min(0).max(2).nullish(),
     top_p: z.number().min(0).max(1).nullish(),
     max_tokens: z.number().int().positive().nullish(),
