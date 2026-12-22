@@ -6,6 +6,7 @@ locals {
     { name = "REDIS_URL", value = local.redis_url },
   ]
   provider_secret_names = keys(nonsensitive(var.provider_secrets))
+  gateway_base_url      = var.certificate_arn == "" ? "http://${aws_lb.main.dns_name}" : "https://${var.gateway_hostname}"
 }
 
 resource "aws_secretsmanager_secret" "app" {
@@ -91,7 +92,7 @@ locals {
       cpu    = 256
       memory = 512
       count  = 1
-      env    = [{ name = "GATEWAY_URL", value = "http://${aws_lb.main.dns_name}" }]
+      env    = [{ name = "GATEWAY_URL", value = local.gateway_base_url }]
       secrets = [for k in ["ADMIN_API_KEY", "DASHBOARD_PASSWORD", "DASHBOARD_SESSION_SECRET"] :
       { name = k, valueFrom = "${local.secret}:${k}::" }]
     }

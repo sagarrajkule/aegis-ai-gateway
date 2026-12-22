@@ -1,6 +1,7 @@
 region             = "us-east-1"
 image_tag          = "0.1.0"
 certificate_arn    = "arn:aws:acm:us-east-1:123456789012:certificate/..."
+gateway_hostname   = "ai.example.com"
 dashboard_password = "a-long-random-password"
 provider_secrets = {
   OPENAI_API_KEY    = "sk-..."

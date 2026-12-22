@@ -1,5 +1,5 @@
 output "gateway_url" {
-  value = "${var.certificate_arn == "" ? "http" : "https"}://${aws_lb.main.dns_name}/v1"
+  value = "${local.gateway_base_url}/v1"
 }
 
 output "load_balancer_dns" {

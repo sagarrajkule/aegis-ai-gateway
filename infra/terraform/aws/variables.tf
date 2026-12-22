@@ -31,6 +31,16 @@ variable "certificate_arn" {
   default     = ""
 }
 
+variable "gateway_hostname" {
+  description = "Public hostname covered by certificate_arn and pointed at the ALB (e.g. ai.example.com). Required with certificate_arn."
+  type        = string
+  default     = ""
+  validation {
+    condition     = var.certificate_arn == "" || var.gateway_hostname != ""
+    error_message = "gateway_hostname is required when certificate_arn is set."
+  }
+}
+
 variable "gateway_desired_count" {
   type    = number
   default = 2
