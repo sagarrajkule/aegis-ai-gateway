@@ -216,7 +216,8 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       if (body.user) redactedExtras.user = vault.redact(body.user);
       if (body.tools)
         redactedExtras.tools = body.tools.map((t) =>
-          t.function.description
+          // Non-function tools (e.g. OpenAI custom tools) have no `function` object.
+          t.function?.description
             ? {
                 ...t,
                 function: { ...t.function, description: vault.redact(t.function.description) },
