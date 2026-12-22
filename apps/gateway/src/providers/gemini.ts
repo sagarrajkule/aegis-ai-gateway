@@ -23,12 +23,23 @@ interface GeminiContent {
 
 interface GeminiResponse {
   candidates?: Array<{ content?: { parts?: GeminiPart[] }; finishReason?: string; index?: number }>;
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
+  usageMetadata?: {
+    promptTokenCount?: number;
+    candidatesTokenCount?: number;
+    thoughtsTokenCount?: number;
+  };
   promptFeedback?: { blockReason?: string };
   error?: { message: string; code: number };
 }
 
-const UNSUPPORTED_SCHEMA_KEYS = new Set(["$schema", "additionalProperties", "strict", "$id", "$defs", "examples"]);
+const UNSUPPORTED_SCHEMA_KEYS = new Set([
+  "$schema",
+  "additionalProperties",
+  "strict",
+  "$id",
+  "$defs",
+  "examples",
+]);
 
 /** Gemini accepts an OpenAPI subset of JSON Schema; drop keys it rejects. */
 export function sanitizeSchema(schema: unknown): unknown {
@@ -75,13 +86,19 @@ export function toGeminiRequest(body: ChatCompletionRequest): Record<string, unk
         if (p.type === "text") parts.push({ text: p.text });
         else {
           const match = /^data:([^;]+);base64,(.*)$/s.exec(p.image_url.url);
-          parts.push(match ? { inlineData: { mimeType: match[1]!, data: match[2]! } } : { text: `[image: ${p.image_url.url}]` });
+          parts.push(
+            match
+              ? { inlineData: { mimeType: match[1]!, data: match[2]! } }
+              : { text: `[image: ${p.image_url.url}]` },
+          );
         }
       }
     }
     for (const tc of m.tool_calls ?? []) {
       toolNames.set(tc.id, tc.function.name);
-      parts.push({ functionCall: { name: tc.function.name, args: safeJson(tc.function.arguments) } });
+      parts.push({
+        functionCall: { name: tc.function.name, args: safeJson(tc.function.arguments) },
+      });
     }
     if (parts.length === 0) continue;
     const last = contents[contents.length - 1];
@@ -94,9 +111,13 @@ export function toGeminiRequest(body: ChatCompletionRequest): Record<string, unk
   if (body.top_p != null) generationConfig.topP = body.top_p;
   const maxTokens = body.max_completion_tokens ?? body.max_tokens;
   if (maxTokens != null) generationConfig.maxOutputTokens = maxTokens;
-  if (body.stop) generationConfig.stopSequences = Array.isArray(body.stop) ? body.stop : [body.stop];
+  if (body.stop)
+    generationConfig.stopSequences = Array.isArray(body.stop) ? body.stop : [body.stop];
   if (body.seed != null) generationConfig.seed = body.seed;
-  if (body.response_format?.type === "json_object" || body.response_format?.type === "json_schema") {
+  if (
+    body.response_format?.type === "json_object" ||
+    body.response_format?.type === "json_schema"
+  ) {
     generationConfig.responseMimeType = "application/json";
   }
 
@@ -117,7 +138,9 @@ export function toGeminiRequest(body: ChatCompletionRequest): Record<string, unk
     if (tc === "none") req.toolConfig = { functionCallingConfig: { mode: "NONE" } };
     else if (tc === "required") req.toolConfig = { functionCallingConfig: { mode: "ANY" } };
     else if (tc && typeof tc === "object") {
-      req.toolConfig = { functionCallingConfig: { mode: "ANY", allowedFunctionNames: [tc.function.name] } };
+      req.toolConfig = {
+        functionCallingConfig: { mode: "ANY", allowedFunctionNames: [tc.function.name] },
+      };
     }
   }
   return req;
@@ -152,7 +175,10 @@ function splitParts(parts: GeminiPart[] | undefined): { text: string; toolCalls:
       toolCalls.push({
         id: randomId("call_"),
         type: "function",
-        function: { name: p.functionCall.name, arguments: JSON.stringify(p.functionCall.args ?? {}) },
+        function: {
+          name: p.functionCall.name,
+          arguments: JSON.stringify(p.functionCall.args ?? {}),
+        },
       });
     }
   }
@@ -161,8 +187,13 @@ function splitParts(parts: GeminiPart[] | undefined): { text: string; toolCalls:
 
 function usageOf(res: GeminiResponse) {
   const prompt = res.usageMetadata?.promptTokenCount ?? 0;
-  const completion = (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
-  return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion };
+  const completion =
+    (res.usageMetadata?.candidatesTokenCount ?? 0) + (res.usageMetadata?.thoughtsTokenCount ?? 0);
+  return {
+    prompt_tokens: prompt,
+    completion_tokens: completion,
+    total_tokens: prompt + completion,
+  };
 }
 
 export function fromGeminiResponse(res: GeminiResponse, model: string): ChatCompletion {
@@ -174,7 +205,13 @@ export function fromGeminiResponse(res: GeminiResponse, model: string): ChatComp
     model,
     choices:
       candidates.length === 0
-        ? [{ index: 0, message: { role: "assistant", content: "" }, finish_reason: res.promptFeedback?.blockReason ? "content_filter" : "stop" }]
+        ? [
+            {
+              index: 0,
+              message: { role: "assistant", content: "" },
+              finish_reason: res.promptFeedback?.blockReason ? "content_filter" : "stop",
+            },
+          ]
         : candidates.map((c, i) => {
             const { text, toolCalls } = splitParts(c.content?.parts);
             return {
@@ -213,7 +250,11 @@ export class GeminiAdapter implements ProviderAdapter {
     return fromGeminiResponse((await res.json()) as GeminiResponse, model.id);
   }
 
-  async chatStream({ model, body, signal }: ChatCallInput): Promise<AsyncIterable<ChatCompletionChunk>> {
+  async chatStream({
+    model,
+    body,
+    signal,
+  }: ChatCallInput): Promise<AsyncIterable<ChatCompletionChunk>> {
     const url = `${this.baseUrl}/models/${encodeURIComponent(model.upstreamId)}:streamGenerateContent?alt=sse`;
     const res = await postJson(this.id, url, this.headers(), toGeminiRequest(body), signal);
     const provider = this.id;
@@ -224,7 +265,10 @@ export class GeminiAdapter implements ProviderAdapter {
       let finish: FinishReason = null;
       let toolIndex = 0;
       let first = true;
-      const chunk = (delta: ChatCompletionChunk["choices"][0]["delta"], finish_reason: FinishReason = null): ChatCompletionChunk => ({
+      const chunk = (
+        delta: ChatCompletionChunk["choices"][0]["delta"],
+        finish_reason: FinishReason = null,
+      ): ChatCompletionChunk => ({
         id,
         object: "chat.completion.chunk",
         created,
@@ -233,7 +277,8 @@ export class GeminiAdapter implements ProviderAdapter {
       });
       for await (const evt of readSse(res.body!)) {
         const data = JSON.parse(evt.data) as GeminiResponse;
-        if (data.error) throw new UpstreamError(provider, data.error.code ?? 500, data.error.message);
+        if (data.error)
+          throw new UpstreamError(provider, data.error.code ?? 500, data.error.message);
         if (data.usageMetadata) usage = usageOf(data);
         const cand = data.candidates?.[0];
         const { text, toolCalls } = splitParts(cand?.content?.parts);
@@ -244,7 +289,12 @@ export class GeminiAdapter implements ProviderAdapter {
         if (text) yield chunk({ content: text });
         if (toolCalls.length) {
           yield chunk({
-            tool_calls: toolCalls.map((tc) => ({ index: toolIndex++, id: tc.id, type: "function" as const, function: tc.function })),
+            tool_calls: toolCalls.map((tc) => ({
+              index: toolIndex++,
+              id: tc.id,
+              type: "function" as const,
+              function: tc.function,
+            })),
           });
         }
         if (cand?.finishReason) finish = mapFinishReason(cand.finishReason, toolIndex > 0);
@@ -261,7 +311,12 @@ export class GeminiAdapter implements ProviderAdapter {
       this.id,
       url,
       this.headers(),
-      { requests: input.map((text) => ({ model: `models/${model}`, content: { parts: [{ text }] } })) },
+      {
+        requests: input.map((text) => ({
+          model: `models/${model}`,
+          content: { parts: [{ text }] },
+        })),
+      },
       signal,
     );
     const json = (await res.json()) as { embeddings: Array<{ values: number[] }> };

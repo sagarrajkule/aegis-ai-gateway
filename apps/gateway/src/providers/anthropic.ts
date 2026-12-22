@@ -16,7 +16,10 @@ const DEFAULT_MAX_TOKENS = 4096;
 
 type AnthropicBlock =
   | { type: "text"; text: string }
-  | { type: "image"; source: { type: "base64"; media_type: string; data: string } | { type: "url"; url: string } }
+  | {
+      type: "image";
+      source: { type: "base64"; media_type: string; data: string } | { type: "url"; url: string };
+    }
   | { type: "tool_use"; id: string; name: string; input: unknown }
   | { type: "tool_result"; tool_use_id: string; content: string };
 
@@ -27,9 +30,16 @@ interface AnthropicMessage {
 
 interface AnthropicResponse {
   id: string;
-  content: Array<{ type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: unknown }>;
+  content: Array<
+    { type: "text"; text: string } | { type: "tool_use"; id: string; name: string; input: unknown }
+  >;
   stop_reason: string | null;
-  usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number };
+  usage: {
+    input_tokens: number;
+    output_tokens: number;
+    cache_read_input_tokens?: number;
+    cache_creation_input_tokens?: number;
+  };
 }
 
 function safeJson(s: string): unknown {
@@ -55,18 +65,28 @@ function toBlocks(m: ChatMessage): AnthropicBlock[] {
         const match = /^data:([^;]+);base64,(.*)$/s.exec(p.image_url.url);
         blocks.push({
           type: "image",
-          source: match ? { type: "base64", media_type: match[1]!, data: match[2]! } : { type: "url", url: p.image_url.url },
+          source: match
+            ? { type: "base64", media_type: match[1]!, data: match[2]! }
+            : { type: "url", url: p.image_url.url },
         });
       }
     }
   }
   for (const tc of m.tool_calls ?? []) {
-    blocks.push({ type: "tool_use", id: tc.id, name: tc.function.name, input: safeJson(tc.function.arguments) });
+    blocks.push({
+      type: "tool_use",
+      id: tc.id,
+      name: tc.function.name,
+      input: safeJson(tc.function.arguments),
+    });
   }
   return blocks;
 }
 
-export function toAnthropicRequest(body: ChatCompletionRequest, upstreamModel: string): Record<string, unknown> {
+export function toAnthropicRequest(
+  body: ChatCompletionRequest,
+  upstreamModel: string,
+): Record<string, unknown> {
   const system = body.messages
     .filter((m) => m.role === "system" || m.role === "developer")
     .map(messageText)
@@ -104,7 +124,8 @@ export function toAnthropicRequest(body: ChatCompletionRequest, upstreamModel: s
     const tc = body.tool_choice;
     if (tc === "required") req.tool_choice = { type: "any" };
     else if (tc === "none") req.tool_choice = { type: "none" };
-    else if (tc && typeof tc === "object") req.tool_choice = { type: "tool", name: tc.function.name };
+    else if (tc && typeof tc === "object")
+      req.tool_choice = { type: "tool", name: tc.function.name };
   }
   return req;
 }
@@ -126,12 +147,24 @@ export function mapStopReason(reason: string | null | undefined): FinishReason {
 }
 
 export function fromAnthropicResponse(res: AnthropicResponse, model: string): ChatCompletion {
-  const text = res.content.filter((b) => b.type === "text").map((b) => (b as { text: string }).text).join("");
+  const text = res.content
+    .filter((b) => b.type === "text")
+    .map((b) => (b as { text: string }).text)
+    .join("");
   const toolCalls: ToolCall[] = res.content
-    .filter((b): b is { type: "tool_use"; id: string; name: string; input: unknown } => b.type === "tool_use")
-    .map((b) => ({ id: b.id, type: "function", function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) } }));
+    .filter(
+      (b): b is { type: "tool_use"; id: string; name: string; input: unknown } =>
+        b.type === "tool_use",
+    )
+    .map((b) => ({
+      id: b.id,
+      type: "function",
+      function: { name: b.name, arguments: JSON.stringify(b.input ?? {}) },
+    }));
   const prompt =
-    res.usage.input_tokens + (res.usage.cache_read_input_tokens ?? 0) + (res.usage.cache_creation_input_tokens ?? 0);
+    res.usage.input_tokens +
+    (res.usage.cache_read_input_tokens ?? 0) +
+    (res.usage.cache_creation_input_tokens ?? 0);
   return {
     id: res.id ? `chatcmpl-${res.id}` : randomId("chatcmpl-"),
     object: "chat.completion",
@@ -140,11 +173,19 @@ export function fromAnthropicResponse(res: AnthropicResponse, model: string): Ch
     choices: [
       {
         index: 0,
-        message: { role: "assistant", content: text || (toolCalls.length ? null : ""), ...(toolCalls.length ? { tool_calls: toolCalls } : {}) },
+        message: {
+          role: "assistant",
+          content: text || (toolCalls.length ? null : ""),
+          ...(toolCalls.length ? { tool_calls: toolCalls } : {}),
+        },
         finish_reason: mapStopReason(res.stop_reason),
       },
     ],
-    usage: { prompt_tokens: prompt, completion_tokens: res.usage.output_tokens, total_tokens: prompt + res.usage.output_tokens },
+    usage: {
+      prompt_tokens: prompt,
+      completion_tokens: res.usage.output_tokens,
+      total_tokens: prompt + res.usage.output_tokens,
+    },
   };
 }
 
@@ -165,11 +206,21 @@ export class AnthropicAdapter implements ProviderAdapter {
   }
 
   async chat({ model, body, signal }: ChatCallInput): Promise<ChatCompletion> {
-    const res = await postJson(this.id, `${this.baseUrl}/messages`, this.headers(), toAnthropicRequest(body, model.upstreamId), signal);
+    const res = await postJson(
+      this.id,
+      `${this.baseUrl}/messages`,
+      this.headers(),
+      toAnthropicRequest(body, model.upstreamId),
+      signal,
+    );
     return fromAnthropicResponse((await res.json()) as AnthropicResponse, model.id);
   }
 
-  async chatStream({ model, body, signal }: ChatCallInput): Promise<AsyncIterable<ChatCompletionChunk>> {
+  async chatStream({
+    model,
+    body,
+    signal,
+  }: ChatCallInput): Promise<AsyncIterable<ChatCompletionChunk>> {
     const res = await postJson(
       this.id,
       `${this.baseUrl}/messages`,
@@ -185,7 +236,10 @@ export class AnthropicAdapter implements ProviderAdapter {
       let completionTokens = 0;
       let finish: FinishReason = null;
       const toolIndexByBlock = new Map<number, number>();
-      const chunk = (delta: ChatCompletionChunk["choices"][0]["delta"], finish_reason: FinishReason = null): ChatCompletionChunk => ({
+      const chunk = (
+        delta: ChatCompletionChunk["choices"][0]["delta"],
+        finish_reason: FinishReason = null,
+      ): ChatCompletionChunk => ({
         id,
         object: "chat.completion.chunk",
         created,
@@ -199,7 +253,10 @@ export class AnthropicAdapter implements ProviderAdapter {
           case "message_start": {
             const u = data.message?.usage ?? {};
             id = `chatcmpl-${data.message?.id ?? id}`;
-            promptTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+            promptTokens =
+              (u.input_tokens ?? 0) +
+              (u.cache_read_input_tokens ?? 0) +
+              (u.cache_creation_input_tokens ?? 0);
             completionTokens = u.output_tokens ?? 0;
             yield chunk({ role: "assistant", content: "" });
             break;
@@ -209,7 +266,16 @@ export class AnthropicAdapter implements ProviderAdapter {
             if (block?.type === "tool_use") {
               const idx = toolIndexByBlock.size;
               toolIndexByBlock.set(data.index, idx);
-              yield chunk({ tool_calls: [{ index: idx, id: block.id, type: "function", function: { name: block.name, arguments: "" } }] });
+              yield chunk({
+                tool_calls: [
+                  {
+                    index: idx,
+                    id: block.id,
+                    type: "function",
+                    function: { name: block.name, arguments: "" },
+                  },
+                ],
+              });
             } else if (block?.type === "text" && block.text) {
               yield chunk({ content: block.text });
             }
@@ -220,7 +286,9 @@ export class AnthropicAdapter implements ProviderAdapter {
             if (d?.type === "text_delta") yield chunk({ content: d.text });
             else if (d?.type === "input_json_delta") {
               const idx = toolIndexByBlock.get(data.index) ?? 0;
-              yield chunk({ tool_calls: [{ index: idx, function: { arguments: d.partial_json } }] });
+              yield chunk({
+                tool_calls: [{ index: idx, function: { arguments: d.partial_json } }],
+              });
             }
             break;
           }
@@ -229,7 +297,11 @@ export class AnthropicAdapter implements ProviderAdapter {
             if (data.usage?.output_tokens != null) completionTokens = data.usage.output_tokens;
             break;
           case "error":
-            throw new UpstreamError(provider, data.error?.type === "overloaded_error" ? 529 : 500, data.error?.message ?? "stream error");
+            throw new UpstreamError(
+              provider,
+              data.error?.type === "overloaded_error" ? 529 : 500,
+              data.error?.message ?? "stream error",
+            );
           case "message_stop":
             yield chunk({}, finish ?? "stop");
             yield {
@@ -238,7 +310,11 @@ export class AnthropicAdapter implements ProviderAdapter {
               created,
               model: model.id,
               choices: [],
-              usage: { prompt_tokens: promptTokens, completion_tokens: completionTokens, total_tokens: promptTokens + completionTokens },
+              usage: {
+                prompt_tokens: promptTokens,
+                completion_tokens: completionTokens,
+                total_tokens: promptTokens + completionTokens,
+              },
             };
             return;
         }

@@ -28,7 +28,11 @@ export interface OverviewStats {
   piiByType: Record<string, number>;
 }
 
-export async function overviewStats(db: Db, range: StatRange, keyId?: string): Promise<OverviewStats> {
+export async function overviewStats(
+  db: Db,
+  range: StatRange,
+  keyId?: string,
+): Promise<OverviewStats> {
   const { interval } = STAT_RANGES[range];
   const params = [interval, keyId ?? null];
   const where = `created_at >= now() - $1::interval AND ($2::uuid IS NULL OR key_id = $2)`;
@@ -97,7 +101,11 @@ export interface TimeseriesPoint {
   piiRedactions: number;
 }
 
-export async function timeseriesStats(db: Db, range: StatRange, keyId?: string): Promise<TimeseriesPoint[]> {
+export async function timeseriesStats(
+  db: Db,
+  range: StatRange,
+  keyId?: string,
+): Promise<TimeseriesPoint[]> {
   const { interval, bucket } = STAT_RANGES[range];
   const { rows } = await db.query(
     `WITH buckets AS (
@@ -150,7 +158,11 @@ export interface ModelBreakdown {
   errorRate: number;
 }
 
-export async function modelBreakdown(db: Db, range: StatRange, keyId?: string): Promise<ModelBreakdown[]> {
+export async function modelBreakdown(
+  db: Db,
+  range: StatRange,
+  keyId?: string,
+): Promise<ModelBreakdown[]> {
   const { rows } = await db.query(
     `SELECT COALESCE(routed_model, requested_model) AS model, provider,
             count(*)::int AS requests,

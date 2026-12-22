@@ -21,7 +21,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     window.location.href = `/login?next=${encodeURIComponent(window.location.pathname)}`;
   }
   const body = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
-  if (!res.ok) throw new ApiError(res.status, body.error?.message ?? `Request failed (${res.status})`);
+  if (!res.ok)
+    throw new ApiError(res.status, body.error?.message ?? `Request failed (${res.status})`);
   return body as T;
 }
 

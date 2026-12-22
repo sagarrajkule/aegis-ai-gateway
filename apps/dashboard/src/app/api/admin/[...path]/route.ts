@@ -7,7 +7,8 @@ type Ctx = { params: Promise<{ path: string[] }> };
 /** Server-side proxy to the gateway admin API; the admin key never reaches the browser. */
 async function proxy(req: Request, ctx: Ctx): Promise<Response> {
   const { path } = await ctx.params;
-  if (path.some((p) => p === ".." || p.includes("/"))) return new Response("bad path", { status: 400 });
+  if (path.some((p) => p === ".." || p.includes("/")))
+    return new Response("bad path", { status: 400 });
   const url = new URL(req.url);
   const target = `${gatewayUrl()}/admin/${path.map(encodeURIComponent).join("/")}${url.search}`;
   try {
@@ -18,9 +19,15 @@ async function proxy(req: Request, ctx: Ctx): Promise<Response> {
       cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
-    return new Response(upstream.body, { status: upstream.status, headers: relayHeaders(upstream.headers) });
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: relayHeaders(upstream.headers),
+    });
   } catch (err) {
-    return Response.json({ error: { message: `Gateway unreachable: ${(err as Error).message}`, type: "api_error" } }, { status: 502 });
+    return Response.json(
+      { error: { message: `Gateway unreachable: ${(err as Error).message}`, type: "api_error" } },
+      { status: 502 },
+    );
   }
 }
 

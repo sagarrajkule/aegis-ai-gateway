@@ -21,7 +21,9 @@ export function Nav() {
   return (
     <aside className="flex w-60 shrink-0 flex-col border-r border-ink-700 bg-ink-900">
       <div className="flex items-center gap-2 px-5 py-5">
-        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-aegis-500 font-bold text-ink-950">A</div>
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-aegis-500 font-bold text-ink-950">
+          A
+        </div>
         <div>
           <div className="text-sm font-semibold text-white">AegisAI</div>
           <div className="text-xs text-ink-400">Control plane</div>
@@ -41,7 +43,10 @@ export function Nav() {
           );
         })}
       </nav>
-      <button onClick={logout} className="m-3 rounded-lg px-3 py-2 text-left text-sm text-ink-400 hover:bg-ink-800 hover:text-ink-200">
+      <button
+        onClick={logout}
+        className="m-3 rounded-lg px-3 py-2 text-left text-sm text-ink-400 hover:bg-ink-800 hover:text-ink-200"
+      >
         Sign out
       </button>
     </aside>

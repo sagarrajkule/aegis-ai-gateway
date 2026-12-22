@@ -14,8 +14,15 @@ import { RateLimiter } from "./services/ratelimit.js";
 import { TelemetryPublisher } from "./services/telemetry.js";
 import type { Deps } from "./types.js";
 
-export async function buildDeps(config: Config, logger: Logger, metrics = new Metrics()): Promise<Deps> {
-  const db = createPool(config.DATABASE_URL, { max: config.DATABASE_POOL_MAX, applicationName: "aegis-gateway" });
+export async function buildDeps(
+  config: Config,
+  logger: Logger,
+  metrics = new Metrics(),
+): Promise<Deps> {
+  const db = createPool(config.DATABASE_URL, {
+    max: config.DATABASE_POOL_MAX,
+    applicationName: "aegis-gateway",
+  });
   if (config.RUN_MIGRATIONS) {
     const applied = await migrate(db);
     if (applied.length) logger.info({ applied }, "database migrations applied");
@@ -31,7 +38,11 @@ export async function buildDeps(config: Config, logger: Logger, metrics = new Me
       semanticEnabled: config.CACHE_ENABLED && config.SEMANTIC_CACHE_ENABLED,
       threshold: config.SEMANTIC_CACHE_THRESHOLD,
     },
-    createEmbedder(config.SEMANTIC_CACHE_EMBEDDINGS, providers, config.SEMANTIC_CACHE_EMBEDDING_MODEL),
+    createEmbedder(
+      config.SEMANTIC_CACHE_EMBEDDINGS,
+      providers,
+      config.SEMANTIC_CACHE_EMBEDDING_MODEL,
+    ),
   );
   await cache.init();
 

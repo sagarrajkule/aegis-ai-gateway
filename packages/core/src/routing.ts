@@ -16,7 +16,9 @@ export interface ComplexitySignals {
 }
 
 /** Heuristic 0..1 complexity score. Cheap enough to run on every request (<0.1ms typical). */
-export function scoreComplexity(req: Pick<ChatCompletionRequest, "messages" | "tools" | "response_format">): ComplexitySignals {
+export function scoreComplexity(
+  req: Pick<ChatCompletionRequest, "messages" | "tools" | "response_format">,
+): ComplexitySignals {
   const reasons: string[] = [];
   let score = 0;
   const tokens = estimateMessagesTokens(req.messages);
@@ -95,16 +97,24 @@ export class RoutingError extends Error {
 export function selectRoute(input: RouteInput): RouteDecision {
   const { catalog, isProviderAvailable } = input;
   const isAuto = input.requestedModel === "auto" || input.requestedModel === "aegis-auto";
-  const policy: RoutingPolicy = isAuto && input.policy === "passthrough" ? "balanced" : input.policy;
+  const policy: RoutingPolicy =
+    isAuto && input.policy === "passthrough" ? "balanced" : input.policy;
   const requested = isAuto ? undefined : catalog.resolve(input.requestedModel);
   if (!isAuto && !requested) {
-    throw new RoutingError(`The model '${input.requestedModel}' does not exist or is not supported.`, "model_not_found");
+    throw new RoutingError(
+      `The model '${input.requestedModel}' does not exist or is not supported.`,
+      "model_not_found",
+    );
   }
 
-  const allowed = input.allowedModels && input.allowedModels.length > 0 ? new Set(input.allowedModels) : null;
+  const allowed =
+    input.allowedModels && input.allowedModels.length > 0 ? new Set(input.allowedModels) : null;
   const isAllowed = (m: ModelSpec) => !allowed || allowed.has(m.id) || allowed.has(m.upstreamId);
   if (requested && allowed && !isAllowed(requested) && policy === "passthrough") {
-    throw new RoutingError(`This key is not allowed to use model '${requested.id}'.`, "model_not_allowed");
+    throw new RoutingError(
+      `This key is not allowed to use model '${requested.id}'.`,
+      "model_not_allowed",
+    );
   }
 
   let tier: ModelTier;

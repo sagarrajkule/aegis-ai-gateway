@@ -2,19 +2,65 @@ import type { TelemetryEvent } from "@aegis/core";
 import type { Db } from "./pool.js";
 
 const COLUMNS = [
-  "id", "created_at", "key_id", "tenant", "endpoint", "requested_model", "routed_model", "provider",
-  "routing_policy", "complexity", "stream", "status", "http_status", "error_code", "cache_status",
-  "latency_ms", "upstream_latency_ms", "ttfb_ms", "overhead_ms", "prompt_tokens", "completion_tokens",
-  "cost_usd", "cost_saved_usd", "pii_mode", "pii_count", "pii_types", "failovers", "attempts",
+  "id",
+  "created_at",
+  "key_id",
+  "tenant",
+  "endpoint",
+  "requested_model",
+  "routed_model",
+  "provider",
+  "routing_policy",
+  "complexity",
+  "stream",
+  "status",
+  "http_status",
+  "error_code",
+  "cache_status",
+  "latency_ms",
+  "upstream_latency_ms",
+  "ttfb_ms",
+  "overhead_ms",
+  "prompt_tokens",
+  "completion_tokens",
+  "cost_usd",
+  "cost_saved_usd",
+  "pii_mode",
+  "pii_count",
+  "pii_types",
+  "failovers",
+  "attempts",
 ] as const;
 
 function toRow(e: TelemetryEvent): unknown[] {
   return [
-    e.id, e.ts, e.keyId, e.tenant, e.endpoint, e.requestedModel, e.routedModel, e.provider,
-    e.routingPolicy, e.complexity, e.stream, e.status, e.httpStatus, e.errorCode, e.cache,
-    Math.round(e.latencyMs), e.upstreamLatencyMs == null ? null : Math.round(e.upstreamLatencyMs),
-    e.ttfbMs == null ? null : Math.round(e.ttfbMs), e.overheadMs, e.promptTokens, e.completionTokens,
-    e.costUsd, e.costSavedUsd, e.piiMode, e.piiCount, JSON.stringify(e.piiTypes ?? {}), e.failovers,
+    e.id,
+    e.ts,
+    e.keyId,
+    e.tenant,
+    e.endpoint,
+    e.requestedModel,
+    e.routedModel,
+    e.provider,
+    e.routingPolicy,
+    e.complexity,
+    e.stream,
+    e.status,
+    e.httpStatus,
+    e.errorCode,
+    e.cache,
+    Math.round(e.latencyMs),
+    e.upstreamLatencyMs == null ? null : Math.round(e.upstreamLatencyMs),
+    e.ttfbMs == null ? null : Math.round(e.ttfbMs),
+    e.overheadMs,
+    e.promptTokens,
+    e.completionTokens,
+    e.costUsd,
+    e.costSavedUsd,
+    e.piiMode,
+    e.piiCount,
+    JSON.stringify(e.piiTypes ?? {}),
+    e.failovers,
     JSON.stringify(e.attempts ?? []),
   ];
 }
@@ -123,8 +169,9 @@ export async function listRequestLogs(db: Db, opts: ListLogsOptions = {}): Promi
 }
 
 export async function pruneRequestLogs(db: Db, retentionDays: number): Promise<number> {
-  const res = await db.query("DELETE FROM request_logs WHERE created_at < now() - make_interval(days => $1)", [
-    retentionDays,
-  ]);
+  const res = await db.query(
+    "DELETE FROM request_logs WHERE created_at < now() - make_interval(days => $1)",
+    [retentionDays],
+  );
   return res.rowCount ?? 0;
 }

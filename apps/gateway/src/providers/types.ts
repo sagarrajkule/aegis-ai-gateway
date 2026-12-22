@@ -1,4 +1,10 @@
-import type { ChatCompletion, ChatCompletionChunk, ChatCompletionRequest, ModelSpec, ProviderId } from "@aegis/core";
+import type {
+  ChatCompletion,
+  ChatCompletionChunk,
+  ChatCompletionRequest,
+  ModelSpec,
+  ProviderId,
+} from "@aegis/core";
 
 export interface ChatCallInput {
   model: ModelSpec;
@@ -36,6 +42,12 @@ export class UpstreamError extends Error {
 
   /** Whether the failure says something about provider health (and is safe to retry elsewhere). */
   get retryable(): boolean {
-    return this.status === null || this.status === 408 || this.status === 409 || this.status === 429 || this.status >= 500;
+    return (
+      this.status === null ||
+      this.status === 408 ||
+      this.status === 409 ||
+      this.status === 429 ||
+      this.status >= 500
+    );
   }
 }

@@ -25,7 +25,11 @@ const schema = z.object({
   ADMIN_API_KEY: z.string().min(16, "ADMIN_API_KEY must be at least 16 characters"),
   METRICS_TOKEN: optionalString,
   CORS_ORIGINS: z.string().default("*"),
-  MAX_REQUEST_BODY_BYTES: z.coerce.number().int().positive().default(4 * 1024 * 1024),
+  MAX_REQUEST_BODY_BYTES: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(4 * 1024 * 1024),
   TRUST_PROXY: bool.default("false"),
 
   OPENAI_API_KEY: optionalString,
@@ -72,7 +76,9 @@ export type Config = z.infer<typeof schema> & {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
-    const issues = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`).join("\n");
+    const issues = parsed.error.issues
+      .map((i) => `  - ${i.path.join(".")}: ${i.message}`)
+      .join("\n");
     throw new Error(`Invalid configuration:\n${issues}`);
   }
   const c = parsed.data;
@@ -81,7 +87,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (c.PII_ENTITY_TYPES) {
     const requested = c.PII_ENTITY_TYPES.split(",").map((s) => s.trim().toUpperCase());
     const unknown = requested.filter((t) => !(PII_TYPES as readonly string[]).includes(t));
-    if (unknown.length) throw new Error(`Invalid configuration: unknown PII_ENTITY_TYPES ${unknown.join(", ")}`);
+    if (unknown.length)
+      throw new Error(`Invalid configuration: unknown PII_ENTITY_TYPES ${unknown.join(", ")}`);
     piiEntityTypes = new Set(requested as PiiType[]);
   }
   const origins = c.CORS_ORIGINS.trim();
@@ -90,6 +97,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // The mock provider is opt-in, except in non-production setups with no real provider configured.
     ENABLE_MOCK_PROVIDER: c.ENABLE_MOCK_PROVIDER ?? (noRealProvider && c.NODE_ENV !== "production"),
     piiEntityTypes,
-    corsOrigins: origins === "*" ? "*" : origins.split(",").map((s) => s.trim()).filter(Boolean),
+    corsOrigins:
+      origins === "*"
+        ? "*"
+        : origins
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean),
   };
 }

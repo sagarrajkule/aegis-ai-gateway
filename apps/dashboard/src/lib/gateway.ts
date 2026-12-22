@@ -12,7 +12,14 @@ export function adminKey(): string {
 export function relayHeaders(src: Headers): Headers {
   const out = new Headers();
   src.forEach((v, k) => {
-    if (k === "content-type" || k === "retry-after" || k.startsWith("x-aegis-") || k.startsWith("x-ratelimit-") || k === "x-request-id") out.set(k, v);
+    if (
+      k === "content-type" ||
+      k === "retry-after" ||
+      k.startsWith("x-aegis-") ||
+      k.startsWith("x-ratelimit-") ||
+      k === "x-request-id"
+    )
+      out.set(k, v);
   });
   return out;
 }

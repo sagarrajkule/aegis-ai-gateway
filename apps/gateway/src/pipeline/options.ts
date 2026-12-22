@@ -10,11 +10,18 @@ export interface RequestOptions {
   cacheControl: CacheControl;
 }
 
-function headerEnum<T extends string>(headers: Headers, name: string, allowed: readonly T[]): T | undefined {
+function headerEnum<T extends string>(
+  headers: Headers,
+  name: string,
+  allowed: readonly T[],
+): T | undefined {
   const v = headers.get(name)?.trim().toLowerCase();
   if (!v) return undefined;
   if (!(allowed as readonly string[]).includes(v)) {
-    throw errors.badRequest(`Invalid ${name} header '${v}'. Expected one of: ${allowed.join(", ")}.`, "invalid_header");
+    throw errors.badRequest(
+      `Invalid ${name} header '${v}'. Expected one of: ${allowed.join(", ")}.`,
+      "invalid_header",
+    );
   }
   return v as T;
 }

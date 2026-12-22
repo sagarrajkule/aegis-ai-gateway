@@ -6,7 +6,10 @@ pg.types.setTypeParser(pg.types.builtins.INT8, (v) => (v === null ? null : Numbe
 
 export type Db = pg.Pool;
 
-export function createPool(connectionString: string, opts: { max?: number; applicationName?: string } = {}): Db {
+export function createPool(
+  connectionString: string,
+  opts: { max?: number; applicationName?: string } = {},
+): Db {
   const pool = new pg.Pool({
     connectionString,
     max: opts.max ?? 10,

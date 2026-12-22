@@ -30,7 +30,9 @@ import { resolveOptions } from "./options.js";
 const messageSchema = z
   .object({
     role: z.enum(["system", "developer", "user", "assistant", "tool"]),
-    content: z.union([z.string(), z.array(z.object({ type: z.string() }).passthrough()), z.null()]).optional(),
+    content: z
+      .union([z.string(), z.array(z.object({ type: z.string() }).passthrough()), z.null()])
+      .optional(),
   })
   .passthrough();
 
@@ -52,7 +54,11 @@ export function parseZod<T>(schema: z.ZodType<T>, raw: unknown): T {
   if (!parsed.success) {
     const issue = parsed.error.issues[0]!;
     const param = issue.path.join(".") || null;
-    throw errors.badRequest(param ? `${param}: ${issue.message}` : issue.message, "invalid_request", param);
+    throw errors.badRequest(
+      param ? `${param}: ${issue.message}` : issue.message,
+      "invalid_request",
+      param,
+    );
   }
   return parsed.data;
 }
@@ -65,7 +71,11 @@ export async function readJson(c: Context<AppEnv>): Promise<unknown> {
   }
 }
 
-export function baseEvent(c: Context<AppEnv>, endpoint: TelemetryEvent["endpoint"], requestedModel: string): TelemetryEvent {
+export function baseEvent(
+  c: Context<AppEnv>,
+  endpoint: TelemetryEvent["endpoint"],
+  requestedModel: string,
+): TelemetryEvent {
   const key = c.get("key");
   return {
     id: c.get("requestId"),
@@ -103,12 +113,24 @@ export function finalizeEvent(deps: Deps, ev: TelemetryEvent, startedAt: number)
   ev.latencyMs = Math.round((performance.now() - startedAt) * 10) / 10;
   deps.telemetry.publish(ev);
   const m = deps.metrics;
-  m.requests.inc({ endpoint: ev.endpoint, status: ev.status, provider: ev.provider ?? "none", model: ev.routedModel ?? "none", cache: ev.cache });
-  m.duration.observe({ endpoint: ev.endpoint, cache: ev.cache, stream: String(ev.stream) }, ev.latencyMs / 1000);
+  m.requests.inc({
+    endpoint: ev.endpoint,
+    status: ev.status,
+    provider: ev.provider ?? "none",
+    model: ev.routedModel ?? "none",
+    cache: ev.cache,
+  });
+  m.duration.observe(
+    { endpoint: ev.endpoint, cache: ev.cache, stream: String(ev.stream) },
+    ev.latencyMs / 1000,
+  );
   if (ev.overheadMs != null) m.overhead.observe(ev.overheadMs / 1000);
   if (ev.provider && ev.routedModel) {
     m.tokens.inc({ provider: ev.provider, model: ev.routedModel, kind: "prompt" }, ev.promptTokens);
-    m.tokens.inc({ provider: ev.provider, model: ev.routedModel, kind: "completion" }, ev.completionTokens);
+    m.tokens.inc(
+      { provider: ev.provider, model: ev.routedModel, kind: "completion" },
+      ev.completionTokens,
+    );
     m.cost.inc({ provider: ev.provider, model: ev.routedModel }, ev.costUsd);
   }
   if (ev.costSavedUsd > 0) m.costSaved.inc(ev.costSavedUsd);
@@ -119,7 +141,8 @@ export function recordError(ev: TelemetryEvent, err: unknown): void {
   if (err instanceof GatewayError) {
     ev.httpStatus = err.status;
     ev.errorCode = err.code;
-    ev.status = err.status === 429 ? "rate_limited" : err.code === "pii_detected" ? "blocked" : "error";
+    ev.status =
+      err.status === 429 ? "rate_limited" : err.code === "pii_detected" ? "blocked" : "error";
   } else {
     ev.httpStatus = 500;
     ev.errorCode = "internal_error";
@@ -135,14 +158,20 @@ function upstreamToGatewayError(err: UpstreamError): GatewayError {
   return new GatewayError(502, err.message, "upstream_error", "upstream_error");
 }
 
-type Upstream = { kind: "json"; completion: ChatCompletion } | { kind: "stream"; chunks: AsyncIterable<ChatCompletionChunk> };
+type Upstream =
+  | { kind: "json"; completion: ChatCompletion }
+  | { kind: "stream"; chunks: AsyncIterable<ChatCompletionChunk> };
 
 export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Promise<Response> {
   const { config, catalog, providers, breaker, cache, rateLimiter, budget, metrics, logger } = deps;
   const startedAt = performance.now();
   const key = c.get("key");
   const raw = (await readJson(c)) as { model?: unknown };
-  const ev = baseEvent(c, "chat.completions", typeof raw?.model === "string" ? raw.model : "unknown");
+  const ev = baseEvent(
+    c,
+    "chat.completions",
+    typeof raw?.model === "string" ? raw.model : "unknown",
+  );
 
   let streamOwnsTelemetry = false;
   try {
@@ -195,7 +224,11 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     const restore = opts.piiMode === "redact-and-restore" && vault.size > 0;
 
     // 3. Routing.
-    const complexity = scoreComplexity({ messages, tools: body.tools, response_format: body.response_format });
+    const complexity = scoreComplexity({
+      messages,
+      tools: body.tools,
+      response_format: body.response_format,
+    });
     ev.complexity = complexity.score;
     let route;
     try {
@@ -209,8 +242,17 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       });
     } catch (err) {
       if (!(err instanceof RoutingError)) throw err;
-      if (err.code === "model_not_found") throw new GatewayError(404, err.message, "invalid_request_error", "model_not_found", {}, "model");
-      if (err.code === "model_not_allowed") throw errors.forbidden(err.message, "model_not_allowed");
+      if (err.code === "model_not_found")
+        throw new GatewayError(
+          404,
+          err.message,
+          "invalid_request_error",
+          "model_not_found",
+          {},
+          "model",
+        );
+      if (err.code === "model_not_allowed")
+        throw errors.forbidden(err.message, "model_not_allowed");
       throw new GatewayError(503, err.message, "service_unavailable", "no_available_provider");
     }
     ev.routingPolicy = route.policy;
@@ -222,7 +264,13 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     };
 
     // 4. Two-tier cache.
-    const scope: CacheScope = { tenant: key.tenant, requestedModel: body.model, policy: route.policy, body, messages };
+    const scope: CacheScope = {
+      tenant: key.tenant,
+      requestedModel: body.model,
+      policy: route.policy,
+      body,
+      messages,
+    };
     ev.cache = opts.cacheControl === "default" ? "miss" : "bypass";
     if (opts.cacheControl === "default") {
       const hit = await cache.lookup(scope, c.req.raw.signal).catch((err: Error) => {
@@ -248,10 +296,14 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
           "x-aegis-cache": hit.kind,
           "x-aegis-model": hit.entry.model,
           "x-aegis-provider": hit.entry.provider,
-          ...(hit.similarity != null ? { "x-aegis-cache-similarity": hit.similarity.toFixed(4) } : {}),
+          ...(hit.similarity != null
+            ? { "x-aegis-cache-similarity": hit.similarity.toFixed(4) }
+            : {}),
         };
         finalizeEvent(deps, ev, startedAt);
-        return isStream ? sseFromCompletion(restored, includeUsage, headers) : c.json(restored, 200, headers);
+        return isStream
+          ? sseFromCompletion(restored, includeUsage, headers)
+          : c.json(restored, 200, headers);
       }
     }
 
@@ -271,15 +323,29 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       const adapter = providers.get(candidate.provider)!;
       if (!(await breaker.allow(candidate.provider))) {
         sawOpenCircuit = true;
-        ev.attempts.push({ provider: candidate.provider, model: candidate.id, status: null, error: "circuit_open" });
+        ev.attempts.push({
+          provider: candidate.provider,
+          model: candidate.id,
+          status: null,
+          error: "circuit_open",
+        });
         continue;
       }
       const t0 = performance.now();
-      const signal = AbortSignal.any([clientAbort.signal, AbortSignal.timeout(config.UPSTREAM_TIMEOUT_MS)]);
+      const signal = AbortSignal.any([
+        clientAbort.signal,
+        AbortSignal.timeout(config.UPSTREAM_TIMEOUT_MS),
+      ]);
       try {
         upstream = isStream
-          ? { kind: "stream", chunks: await adapter.chatStream({ model: candidate, body: upstreamBody, signal }) }
-          : { kind: "json", completion: await adapter.chat({ model: candidate, body: upstreamBody, signal }) };
+          ? {
+              kind: "stream",
+              chunks: await adapter.chatStream({ model: candidate, body: upstreamBody, signal }),
+            }
+          : {
+              kind: "json",
+              completion: await adapter.chat({ model: candidate, body: upstreamBody, signal }),
+            };
         const dt = performance.now() - t0;
         upstreamMs += dt;
         metrics.upstreamDuration.observe({ provider: candidate.provider }, dt / 1000);
@@ -291,37 +357,79 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
         upstreamMs += performance.now() - t0;
         if (!(err instanceof UpstreamError)) throw err;
         lastError = err;
-        metrics.upstreamFailures.inc({ provider: candidate.provider, status: String(err.status ?? "network") });
-        ev.attempts.push({ provider: candidate.provider, model: candidate.id, status: err.status, error: err.message.slice(0, 300) });
+        metrics.upstreamFailures.inc({
+          provider: candidate.provider,
+          status: String(err.status ?? "network"),
+        });
+        ev.attempts.push({
+          provider: candidate.provider,
+          model: candidate.id,
+          status: err.status,
+          error: err.message.slice(0, 300),
+        });
         if (!err.retryable) throw upstreamToGatewayError(err);
         if (clientAbort.signal.aborted) break;
         if (await breaker.recordFailure(candidate.provider).catch(() => false)) {
           metrics.circuitOpened.inc({ provider: candidate.provider });
           logger.warn({ provider: candidate.provider }, "circuit breaker opened");
         }
-        logger.warn({ provider: candidate.provider, model: candidate.id, status: err.status, requestId: ev.id }, "upstream failed; failing over");
+        logger.warn(
+          {
+            provider: candidate.provider,
+            model: candidate.id,
+            status: err.status,
+            requestId: ev.id,
+          },
+          "upstream failed; failing over",
+        );
       }
     }
     ev.failovers = Math.max(0, ev.attempts.length - 1);
     ev.upstreamLatencyMs = Math.round(upstreamMs);
 
     if (!upstream || !spec) {
-      if (clientAbort.signal.aborted) throw new GatewayError(499, "Client closed request.", "invalid_request_error", "client_closed_request");
+      if (clientAbort.signal.aborted)
+        throw new GatewayError(
+          499,
+          "Client closed request.",
+          "invalid_request_error",
+          "client_closed_request",
+        );
       if (!lastError && sawOpenCircuit) {
-        throw new GatewayError(503, "All candidate providers are temporarily unavailable (circuit open).", "service_unavailable", "circuit_open", { "retry-after": String(config.CIRCUIT_BREAKER_COOLDOWN_SECONDS) });
+        throw new GatewayError(
+          503,
+          "All candidate providers are temporarily unavailable (circuit open).",
+          "service_unavailable",
+          "circuit_open",
+          { "retry-after": String(config.CIRCUIT_BREAKER_COOLDOWN_SECONDS) },
+        );
       }
-      throw new GatewayError(502, `All upstream providers failed. Last error: ${lastError?.message ?? "unknown"}`, "upstream_error", "upstream_unavailable");
+      throw new GatewayError(
+        502,
+        `All upstream providers failed. Last error: ${lastError?.message ?? "unknown"}`,
+        "upstream_error",
+        "upstream_unavailable",
+      );
     }
 
     ev.routedModel = spec.id;
     ev.provider = spec.provider;
-    const headers: Record<string, string> = { ...baseHeaders, "x-aegis-cache": ev.cache, "x-aegis-model": spec.id, "x-aegis-provider": spec.provider };
+    const headers: Record<string, string> = {
+      ...baseHeaders,
+      "x-aegis-cache": ev.cache,
+      "x-aegis-model": spec.id,
+      "x-aegis-provider": spec.provider,
+    };
     const routedSpec = spec;
     const settle = (usage: Usage) => {
       ev.promptTokens = usage.prompt_tokens;
       ev.completionTokens = usage.completion_tokens;
       ev.costUsd = costUsd(routedSpec, usage);
-      if (route.requested && route.requested.id !== routedSpec.id && route.policy !== "passthrough") {
+      if (
+        route.requested &&
+        route.requested.id !== routedSpec.id &&
+        route.policy !== "passthrough"
+      ) {
         ev.costSavedUsd = Math.max(0, costUsd(route.requested, usage) - ev.costUsd);
       }
       rateLimiter.recordTokens(key.id, usage.total_tokens).catch(() => undefined);
@@ -331,7 +439,12 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       if (opts.cacheControl === "bypass") return;
       if (completion.choices.some((ch) => ch.finish_reason === "content_filter")) return;
       cache
-        .store(scope, { completion, model: routedSpec.id, provider: routedSpec.provider, cachedAt: new Date().toISOString() })
+        .store(scope, {
+          completion,
+          model: routedSpec.id,
+          provider: routedSpec.provider,
+          cachedAt: new Date().toISOString(),
+        })
         .catch((err: Error) => logger.warn({ err: err.message }, "cache store failed"));
     };
 
@@ -392,7 +505,12 @@ interface StreamArgs {
   vault: PiiVault | null;
   includeUsage: boolean;
   onFirstByte: () => void;
-  onDone: (r: { completion: ChatCompletion; usage: Usage | null; error: string | null; cacheable: boolean }) => void;
+  onDone: (r: {
+    completion: ChatCompletion;
+    usage: Usage | null;
+    error: string | null;
+    cacheable: boolean;
+  }) => void;
 }
 
 /** Re-hydrates PII across chunk boundaries and assembles the (redacted) completion for caching. */
@@ -443,7 +561,8 @@ async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
           sawTools = true;
           if (vault) {
             for (const tc of d.tool_calls) {
-              if (tc.function?.arguments) tc.function.arguments = rh(`${ch.index}:${tc.index}`).push(tc.function.arguments);
+              if (tc.function?.arguments)
+                tc.function.arguments = rh(`${ch.index}:${tc.index}`).push(tc.function.arguments);
             }
           }
         }
@@ -452,7 +571,10 @@ async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
           if (vault) {
             const tail = rh(`${ch.index}`).flush();
             if (tail) {
-              yield emit({ ...chunk, choices: [{ index: ch.index, delta: { content: tail }, finish_reason: null }] });
+              yield emit({
+                ...chunk,
+                choices: [{ index: ch.index, delta: { content: tail }, finish_reason: null }],
+              });
             }
           }
         }
@@ -463,7 +585,11 @@ async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
     yield "data: [DONE]\n\n";
   } catch (err) {
     error = err instanceof UpstreamError ? err.message : "stream interrupted";
-    yield encodeSse(JSON.stringify({ error: { message: error, type: "upstream_error", code: "upstream_stream_error" } }));
+    yield encodeSse(
+      JSON.stringify({
+        error: { message: error, type: "upstream_error", code: "upstream_stream_error" },
+      }),
+    );
   } finally {
     if (!completed && !error) error = "client_closed_request";
     args.onDone({
@@ -472,7 +598,9 @@ async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
         object: "chat.completion",
         created,
         model: args.model,
-        choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: finish ?? "stop" }],
+        choices: [
+          { index: 0, message: { role: "assistant", content }, finish_reason: finish ?? "stop" },
+        ],
         ...(usage ? { usage } : {}),
       },
       usage,
@@ -489,7 +617,11 @@ const SSE_HEADERS = {
   "x-accel-buffering": "no",
 };
 
-function sseResponse(gen: AsyncGenerator<string>, headers: Record<string, string>, onCancel: () => void): Response {
+function sseResponse(
+  gen: AsyncGenerator<string>,
+  headers: Record<string, string>,
+  onCancel: () => void,
+): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     async pull(controller) {
@@ -505,18 +637,49 @@ function sseResponse(gen: AsyncGenerator<string>, headers: Record<string, string
   return new Response(stream, { status: 200, headers: { ...SSE_HEADERS, ...headers } });
 }
 
-function sseFromCompletion(completion: ChatCompletion, includeUsage: boolean, headers: Record<string, string>): Response {
-  const base = { id: completion.id, object: "chat.completion.chunk" as const, created: completion.created, model: completion.model };
+function sseFromCompletion(
+  completion: ChatCompletion,
+  includeUsage: boolean,
+  headers: Record<string, string>,
+): Response {
+  const base = {
+    id: completion.id,
+    object: "chat.completion.chunk" as const,
+    created: completion.created,
+    model: completion.model,
+  };
   const parts: string[] = [];
   for (const ch of completion.choices) {
-    parts.push(encodeSse(JSON.stringify({ ...base, choices: [{ index: ch.index, delta: { role: "assistant", content: "" }, finish_reason: null }] })));
+    parts.push(
+      encodeSse(
+        JSON.stringify({
+          ...base,
+          choices: [
+            { index: ch.index, delta: { role: "assistant", content: "" }, finish_reason: null },
+          ],
+        }),
+      ),
+    );
     const delta: ChatCompletionChunk["choices"][0]["delta"] = {};
     if (ch.message.content) delta.content = ch.message.content;
-    if (ch.message.tool_calls) delta.tool_calls = ch.message.tool_calls.map((t, index) => ({ index, ...t }));
-    parts.push(encodeSse(JSON.stringify({ ...base, choices: [{ index: ch.index, delta, finish_reason: null }] })));
-    parts.push(encodeSse(JSON.stringify({ ...base, choices: [{ index: ch.index, delta: {}, finish_reason: ch.finish_reason ?? "stop" }] })));
+    if (ch.message.tool_calls)
+      delta.tool_calls = ch.message.tool_calls.map((t, index) => ({ index, ...t }));
+    parts.push(
+      encodeSse(
+        JSON.stringify({ ...base, choices: [{ index: ch.index, delta, finish_reason: null }] }),
+      ),
+    );
+    parts.push(
+      encodeSse(
+        JSON.stringify({
+          ...base,
+          choices: [{ index: ch.index, delta: {}, finish_reason: ch.finish_reason ?? "stop" }],
+        }),
+      ),
+    );
   }
-  if (includeUsage && completion.usage) parts.push(encodeSse(JSON.stringify({ ...base, choices: [], usage: completion.usage })));
+  if (includeUsage && completion.usage)
+    parts.push(encodeSse(JSON.stringify({ ...base, choices: [], usage: completion.usage })));
   parts.push("data: [DONE]\n\n");
   return new Response(parts.join(""), { status: 200, headers: { ...SSE_HEADERS, ...headers } });
 }

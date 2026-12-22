@@ -30,7 +30,11 @@ export interface ConsumerStats {
 }
 
 /** Parses stream entries; returns valid events plus ids of malformed (poison) entries. */
-export function decodeEntries(entries: StreamEntry[]): { events: TelemetryEvent[]; ids: string[]; poison: string[] } {
+export function decodeEntries(entries: StreamEntry[]): {
+  events: TelemetryEvent[];
+  ids: string[];
+  poison: string[];
+} {
   const events: TelemetryEvent[] = [];
   const ids: string[] = [];
   const poison: string[] = [];
@@ -38,7 +42,8 @@ export function decodeEntries(entries: StreamEntry[]): { events: TelemetryEvent[
     const idx = fields.indexOf("e");
     try {
       const ev = JSON.parse(fields[idx + 1] ?? "") as TelemetryEvent;
-      if (idx < 0 || typeof ev.id !== "string" || typeof ev.ts !== "string") throw new Error("invalid event");
+      if (idx < 0 || typeof ev.id !== "string" || typeof ev.ts !== "string")
+        throw new Error("invalid event");
       events.push(ev);
       ids.push(id);
     } catch {
@@ -89,7 +94,10 @@ export class TelemetryConsumer {
             await insertRequestLogs(this.db, [events[i]!]);
           } catch (rowErr) {
             if (!isDataError(rowErr)) throw rowErr;
-            this.logger.warn({ id: events[i]!.id, err: (rowErr as Error).message }, "dropping invalid telemetry event");
+            this.logger.warn(
+              { id: events[i]!.id, err: (rowErr as Error).message },
+              "dropping invalid telemetry event",
+            );
             poison.push(ids[i]!);
             ids.splice(i, 1);
             events.splice(i, 1);
@@ -118,15 +126,29 @@ export class TelemetryConsumer {
 
   private async claimStale(): Promise<StreamEntry[]> {
     const res = (await this.redis.xautoclaim(
-      this.stream, this.opts.group, this.opts.consumer, this.opts.claimIdleMs, "0-0", "COUNT", this.opts.batchSize,
+      this.stream,
+      this.opts.group,
+      this.opts.consumer,
+      this.opts.claimIdleMs,
+      "0-0",
+      "COUNT",
+      this.opts.batchSize,
     )) as [string, StreamEntry[], string[]?];
     return (res[1] ?? []).filter((e) => Array.isArray(e[1]));
   }
 
   private async readNew(): Promise<StreamEntry[]> {
     const res = (await this.redis.xreadgroup(
-      "GROUP", this.opts.group, this.opts.consumer, "COUNT", this.opts.batchSize, "BLOCK", this.opts.blockMs,
-      "STREAMS", this.stream, ">",
+      "GROUP",
+      this.opts.group,
+      this.opts.consumer,
+      "COUNT",
+      this.opts.batchSize,
+      "BLOCK",
+      this.opts.blockMs,
+      "STREAMS",
+      this.stream,
+      ">",
     )) as Array<[string, StreamEntry[]]> | null;
     return res?.[0]?.[1] ?? [];
   }
@@ -142,7 +164,8 @@ export class TelemetryConsumer {
         if (Date.now() - lastClaim > this.opts.claimIdleMs / 2) {
           lastClaim = Date.now();
           entries = await this.claimStale();
-          if (entries.length) this.logger.info({ count: entries.length }, "reclaimed pending telemetry entries");
+          if (entries.length)
+            this.logger.info({ count: entries.length }, "reclaimed pending telemetry entries");
         }
         if (!entries.length) entries = await this.readNew();
         await this.processBatch(entries);
@@ -150,7 +173,10 @@ export class TelemetryConsumer {
       } catch (err) {
         if (!this.running) break;
         this.stats.failedBatches++;
-        this.logger.error({ err: (err as Error).message, backoffMs: backoff }, "telemetry batch failed; will retry");
+        this.logger.error(
+          { err: (err as Error).message, backoffMs: backoff },
+          "telemetry batch failed; will retry",
+        );
         await new Promise((r) => setTimeout(r, backoff));
         backoff = Math.min(backoff * 2, 30_000);
         // Force a reclaim pass so the un-acked batch is retried.
@@ -166,7 +192,9 @@ export class TelemetryConsumer {
 
   async lag(): Promise<number | null> {
     try {
-      const groups = (await this.redis.xinfo("GROUPS", this.stream)) as Array<Array<string | number>>;
+      const groups = (await this.redis.xinfo("GROUPS", this.stream)) as Array<
+        Array<string | number>
+      >;
       for (const g of groups) {
         const m: Record<string, string | number> = {};
         for (let i = 0; i < g.length; i += 2) m[String(g[i])] = g[i + 1]!;

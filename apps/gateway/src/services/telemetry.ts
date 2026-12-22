@@ -14,6 +14,8 @@ export class TelemetryPublisher {
   publish(event: TelemetryEvent): void {
     this.redis
       .xadd(TELEMETRY_STREAM, "MAXLEN", "~", String(this.maxLen), "*", "e", JSON.stringify(event))
-      .catch((err: Error) => this.logger.warn({ err: err.message, requestId: event.id }, "telemetry publish failed"));
+      .catch((err: Error) =>
+        this.logger.warn({ err: err.message, requestId: event.id }, "telemetry publish failed"),
+      );
   }
 }

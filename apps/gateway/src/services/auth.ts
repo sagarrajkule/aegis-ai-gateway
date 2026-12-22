@@ -34,7 +34,8 @@ export class KeyAuthenticator {
     const key = await this.lookup(hash);
     if (!key) return { ok: false, reason: "unknown" };
     if (key.status !== "active") return { ok: false, reason: "revoked" };
-    if (key.expiresAt && Date.parse(key.expiresAt) <= Date.now()) return { ok: false, reason: "expired" };
+    if (key.expiresAt && Date.parse(key.expiresAt) <= Date.now())
+      return { ok: false, reason: "expired" };
     return { ok: true, key };
   }
 
@@ -43,7 +44,12 @@ export class KeyAuthenticator {
     if (cached !== null) return cached === "" ? null : (JSON.parse(cached) as VirtualKey);
     const key = await findKeyByHash(this.db, hash);
     await this.redis
-      .set(cacheKey(hash), key ? JSON.stringify(key) : "", "EX", key ? CACHE_TTL_SECONDS : NEGATIVE_TTL_SECONDS)
+      .set(
+        cacheKey(hash),
+        key ? JSON.stringify(key) : "",
+        "EX",
+        key ? CACHE_TTL_SECONDS : NEGATIVE_TTL_SECONDS,
+      )
       .catch(() => undefined);
     return key;
   }

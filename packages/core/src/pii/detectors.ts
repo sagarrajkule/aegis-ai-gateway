@@ -50,7 +50,8 @@ const DETECTORS: Detector[] = [
   {
     type: "EMAIL",
     priority: 1,
-    pattern: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}\b/g,
+    pattern:
+      /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}\b/g,
   },
   {
     type: "CREDIT_CARD",
@@ -114,11 +115,19 @@ export function detectPii(text: string, types?: ReadonlySet<PiiType>): PiiEntity
       const value = m[0];
       if (det.validate && !det.validate(value)) continue;
       const start = m.index ?? 0;
-      candidates.push({ type: det.type, start, end: start + value.length, value, priority: det.priority });
+      candidates.push({
+        type: det.type,
+        start,
+        end: start + value.length,
+        value,
+        priority: det.priority,
+      });
     }
   }
   // Resolve overlaps: higher priority first, then longer match.
-  candidates.sort((a, b) => a.priority - b.priority || b.end - b.start - (a.end - a.start) || a.start - b.start);
+  candidates.sort(
+    (a, b) => a.priority - b.priority || b.end - b.start - (a.end - a.start) || a.start - b.start,
+  );
   const accepted: Array<PiiEntity & { priority: number }> = [];
   for (const c of candidates) {
     if (accepted.some((a) => c.start < a.end && a.start < c.end)) continue;

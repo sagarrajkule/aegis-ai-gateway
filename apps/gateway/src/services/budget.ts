@@ -37,7 +37,10 @@ export class BudgetGuard {
     return Number((await this.redis.get(k)) ?? 0) / MICRO;
   }
 
-  async check(keyId: string, budgetUsd: number | null): Promise<{ allowed: boolean; spentUsd: number }> {
+  async check(
+    keyId: string,
+    budgetUsd: number | null,
+  ): Promise<{ allowed: boolean; spentUsd: number }> {
     if (budgetUsd == null) return { allowed: true, spentUsd: 0 };
     const spentUsd = await this.spentUsd(keyId);
     return { allowed: spentUsd < budgetUsd, spentUsd };
@@ -45,9 +48,8 @@ export class BudgetGuard {
 
   async record(keyId: string, costUsd: number): Promise<void> {
     if (costUsd <= 0) return;
-    await (this.redis as unknown as { aegisIncrIfExists(k: string, v: number): Promise<unknown> }).aegisIncrIfExists(
-      this.key(keyId),
-      Math.round(costUsd * MICRO),
-    );
+    await (
+      this.redis as unknown as { aegisIncrIfExists(k: string, v: number): Promise<unknown> }
+    ).aegisIncrIfExists(this.key(keyId), Math.round(costUsd * MICRO));
   }
 }

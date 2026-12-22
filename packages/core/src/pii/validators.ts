@@ -53,7 +53,9 @@ export function ipv4Valid(ip: string): boolean {
   const parts = ip.split(".");
   return (
     parts.length === 4 &&
-    parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255 && !(p.length > 1 && p.startsWith("0")))
+    parts.every(
+      (p) => /^\d{1,3}$/.test(p) && Number(p) <= 255 && !(p.length > 1 && p.startsWith("0")),
+    )
   );
 }
 

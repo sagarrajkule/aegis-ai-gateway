@@ -29,18 +29,32 @@ function LoginForm() {
   return (
     <form onSubmit={submit} className="card w-full max-w-sm space-y-4">
       <div className="flex items-center gap-2">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-aegis-500 font-bold text-ink-950">A</div>
+        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-aegis-500 font-bold text-ink-950">
+          A
+        </div>
         <div>
           <div className="font-semibold text-white">AegisAI Control Plane</div>
           <div className="text-xs text-ink-400">Sign in to continue</div>
         </div>
       </div>
       <div>
-        <label className="label" htmlFor="password">Password</label>
-        <input id="password" type="password" className="input" value={password} onChange={(e) => setPassword(e.target.value)} autoFocus required />
+        <label className="label" htmlFor="password">
+          Password
+        </label>
+        <input
+          id="password"
+          type="password"
+          className="input"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoFocus
+          required
+        />
       </div>
       {error && <div className="text-sm text-red-300">{error}</div>}
-      <button className="btn-primary w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</button>
+      <button className="btn-primary w-full" disabled={busy}>
+        {busy ? "Signing in…" : "Sign in"}
+      </button>
     </form>
   );
 }

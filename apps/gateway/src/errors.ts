@@ -25,7 +25,9 @@ export class GatewayError extends Error {
   }
 
   toJSON(): OpenAIErrorBody {
-    return { error: { message: this.message, type: this.type, code: this.code, param: this.param } };
+    return {
+      error: { message: this.message, type: this.type, code: this.code, param: this.param },
+    };
   }
 }
 
@@ -34,8 +36,10 @@ export const errors = {
     new GatewayError(400, message, "invalid_request_error", code, {}, param),
   unauthorized: (message = "Invalid or missing API key.") =>
     new GatewayError(401, message, "authentication_error", "invalid_api_key"),
-  forbidden: (message: string, code = "forbidden") => new GatewayError(403, message, "permission_error", code),
-  notFound: (message: string, code = "not_found") => new GatewayError(404, message, "not_found_error", code),
+  forbidden: (message: string, code = "forbidden") =>
+    new GatewayError(403, message, "permission_error", code),
+  notFound: (message: string, code = "not_found") =>
+    new GatewayError(404, message, "not_found_error", code),
 };
 
 export function errorBody(err: GatewayError): OpenAIErrorBody {

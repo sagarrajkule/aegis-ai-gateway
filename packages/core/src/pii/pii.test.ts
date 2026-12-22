@@ -22,13 +22,18 @@ describe("detectPii", () => {
 
   it("detects cards only when Luhn-valid", () => {
     expect(detectPii("card 4111 1111 1111 1111 ok")[0]?.type).toBe("CREDIT_CARD");
-    expect(detectPii("card 4111 1111 1111 1112 ok").some((e) => e.type === "CREDIT_CARD")).toBe(false);
+    expect(detectPii("card 4111 1111 1111 1112 ok").some((e) => e.type === "CREDIT_CARD")).toBe(
+      false,
+    );
   });
 
   it("detects Aadhaar only when Verhoeff-valid", () => {
     const valid = withVerhoeffCheckDigit("23456789012");
     const formatted = `${valid.slice(0, 4)} ${valid.slice(4, 8)} ${valid.slice(8)}`;
-    expect(detectPii(`aadhaar ${formatted}`)[0]).toMatchObject({ type: "AADHAAR", value: formatted });
+    expect(detectPii(`aadhaar ${formatted}`)[0]).toMatchObject({
+      type: "AADHAAR",
+      value: formatted,
+    });
     const invalid = valid.slice(0, 11) + ((Number(valid[11]) + 1) % 10);
     expect(detectPii(`aadhaar ${invalid}`).some((e) => e.type === "AADHAAR")).toBe(false);
   });
@@ -36,11 +41,19 @@ describe("detectPii", () => {
   it("detects SSN, PAN, IPs and API keys", () => {
     const text =
       "ssn 123-45-6789 pan ABCPE1234F ip 10.0.12.7 key sk-proj-abcdefghijklmnopqrstuvwxyz012345 aws AKIAIOSFODNN7EXAMPLE";
-    expect(detectPii(text).map((e) => e.type)).toEqual(["SSN", "PAN", "IP_ADDRESS", "API_KEY", "API_KEY"]);
+    expect(detectPii(text).map((e) => e.type)).toEqual([
+      "SSN",
+      "PAN",
+      "IP_ADDRESS",
+      "API_KEY",
+      "API_KEY",
+    ]);
   });
 
   it("does not flag ordinary numbers, versions or invalid IPs", () => {
-    expect(detectPii("Version 1.2.3.4000 costs 1999 dollars, order 12345, ip 999.1.1.1")).toEqual([]);
+    expect(detectPii("Version 1.2.3.4000 costs 1999 dollars, order 12345, ip 999.1.1.1")).toEqual(
+      [],
+    );
   });
 
   it("respects a type allow-list", () => {
@@ -69,7 +82,13 @@ describe("PiiVault", () => {
       {
         role: "assistant",
         content: null,
-        tool_calls: [{ id: "1", type: "function", function: { name: "mail", arguments: '{"to":"ops@corp.com"}' } }],
+        tool_calls: [
+          {
+            id: "1",
+            type: "function",
+            function: { name: "mail", arguments: '{"to":"ops@corp.com"}' },
+          },
+        ],
       },
     ];
     const out = redactMessages(messages, vault);
@@ -84,7 +103,13 @@ describe("PiiVault", () => {
         object: "chat.completion",
         created: 0,
         model: "m",
-        choices: [{ index: 0, finish_reason: "stop", message: { role: "assistant", content: "Hi [EMAIL_1]" } }],
+        choices: [
+          {
+            index: 0,
+            finish_reason: "stop",
+            message: { role: "assistant", content: "Hi [EMAIL_1]" },
+          },
+        ],
       },
       vault,
     );
@@ -102,7 +127,9 @@ describe("StreamRehydrator", () => {
       let out = "";
       for (let i = 0; i < output.length; i += size) out += r.push(output.slice(i, i + size));
       out += r.flush();
-      expect(out).toBe("Email rahul.sharma@example.com or call +91-9876543210 [not a placeholder] [x");
+      expect(out).toBe(
+        "Email rahul.sharma@example.com or call +91-9876543210 [not a placeholder] [x",
+      );
     }
   });
 

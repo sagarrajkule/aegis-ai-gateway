@@ -39,10 +39,7 @@ export interface FunctionTool {
 }
 
 export type ToolChoice =
-  | "none"
-  | "auto"
-  | "required"
-  | { type: "function"; function: { name: string } };
+  "none" | "auto" | "required" | { type: "function"; function: { name: string } };
 
 export interface ChatCompletionRequest {
   model: string;
@@ -135,7 +132,12 @@ export interface EmbeddingResponse {
   usage: { prompt_tokens: number; total_tokens: number };
 }
 
-export const ROUTING_POLICIES = ["passthrough", "balanced", "cost-optimized", "high-accuracy"] as const;
+export const ROUTING_POLICIES = [
+  "passthrough",
+  "balanced",
+  "cost-optimized",
+  "high-accuracy",
+] as const;
 export type RoutingPolicy = (typeof ROUTING_POLICIES)[number];
 
 export const PII_MODES = ["redact-and-restore", "redact-only", "block", "off"] as const;

@@ -49,7 +49,12 @@ export class CircuitBreaker {
 
   private keys(p: ProviderId) {
     const base = `aegis:cb:{${p}}`;
-    return { fails: `${base}:fails`, open: `${base}:open`, halfOpen: `${base}:halfopen`, probe: `${base}:probe` };
+    return {
+      fails: `${base}:fails`,
+      open: `${base}:open`,
+      halfOpen: `${base}:halfopen`,
+      probe: `${base}:probe`,
+    };
   }
 
   /** Whether a request may be sent to this provider now. In half-open state only one probe is admitted at a time. */
@@ -70,7 +75,9 @@ export class CircuitBreaker {
   /** Returns true if this failure opened the circuit. */
   async recordFailure(p: ProviderId): Promise<boolean> {
     const k = this.keys(p);
-    const res = await (this.redis as unknown as { aegisCbFailure(...a: Array<string | number>): Promise<number> }).aegisCbFailure(
+    const res = await (
+      this.redis as unknown as { aegisCbFailure(...a: Array<string | number>): Promise<number> }
+    ).aegisCbFailure(
       k.fails,
       k.open,
       k.halfOpen,
@@ -83,7 +90,9 @@ export class CircuitBreaker {
     return res === 1;
   }
 
-  async state(p: ProviderId): Promise<{ state: CircuitState; recentFailures: number; openUntil: string | null }> {
+  async state(
+    p: ProviderId,
+  ): Promise<{ state: CircuitState; recentFailures: number; openUntil: string | null }> {
     const k = this.keys(p);
     const [[, open], [, pttl], [, halfOpen], [, fails]] = (await this.redis
       .multi()
@@ -91,8 +100,18 @@ export class CircuitBreaker {
       .pttl(k.open)
       .exists(k.halfOpen)
       .zcount(k.fails, Date.now() - this.opts.windowSeconds * 1000, "+inf")
-      .exec()) as Array<[unknown, unknown]> as [[unknown, string | null], [unknown, number], [unknown, number], [unknown, number]];
-    if (open) return { state: "open", recentFailures: fails, openUntil: new Date(Date.now() + Math.max(0, pttl)).toISOString() };
+      .exec()) as Array<[unknown, unknown]> as [
+      [unknown, string | null],
+      [unknown, number],
+      [unknown, number],
+      [unknown, number],
+    ];
+    if (open)
+      return {
+        state: "open",
+        recentFailures: fails,
+        openUntil: new Date(Date.now() + Math.max(0, pttl)).toISOString(),
+      };
     return { state: halfOpen ? "half-open" : "closed", recentFailures: fails, openUntil: null };
   }
 

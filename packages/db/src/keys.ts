@@ -142,11 +142,17 @@ export async function getKey(db: Db, id: string): Promise<VirtualKey | null> {
 }
 
 export async function getKeyHash(db: Db, id: string): Promise<string | null> {
-  const { rows } = await db.query<{ key_hash: string }>("SELECT key_hash FROM virtual_keys WHERE id = $1", [id]);
+  const { rows } = await db.query<{ key_hash: string }>(
+    "SELECT key_hash FROM virtual_keys WHERE id = $1",
+    [id],
+  );
   return rows[0]?.key_hash ?? null;
 }
 
-export async function listKeys(db: Db, opts: { tenant?: string; includeRevoked?: boolean } = {}): Promise<VirtualKey[]> {
+export async function listKeys(
+  db: Db,
+  opts: { tenant?: string; includeRevoked?: boolean } = {},
+): Promise<VirtualKey[]> {
   const { rows } = await db.query<KeyRow>(
     `SELECT * FROM virtual_keys
       WHERE ($1::text IS NULL OR tenant = $1) AND ($2 OR status = 'active')
@@ -169,7 +175,11 @@ const UPDATABLE: Record<keyof VirtualKeyInput, string> = {
   expiresAt: "expires_at",
 };
 
-export async function updateKey(db: Db, id: string, patch: Partial<VirtualKeyInput>): Promise<VirtualKey | null> {
+export async function updateKey(
+  db: Db,
+  id: string,
+  patch: Partial<VirtualKeyInput>,
+): Promise<VirtualKey | null> {
   const sets: string[] = [];
   const values: unknown[] = [];
   for (const [field, column] of Object.entries(UPDATABLE)) {

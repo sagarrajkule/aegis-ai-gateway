@@ -25,11 +25,21 @@ export class OpenAIAdapter implements ProviderAdapter {
 
   async chat({ model, body, signal }: ChatCallInput): Promise<ChatCompletion> {
     const { stream: _s, stream_options: _so, ...rest } = body;
-    const res = await postJson(this.id, `${this.baseUrl}/chat/completions`, this.headers(), { ...rest, model: model.upstreamId }, signal);
+    const res = await postJson(
+      this.id,
+      `${this.baseUrl}/chat/completions`,
+      this.headers(),
+      { ...rest, model: model.upstreamId },
+      signal,
+    );
     return (await res.json()) as ChatCompletion;
   }
 
-  async chatStream({ model, body, signal }: ChatCallInput): Promise<AsyncIterable<ChatCompletionChunk>> {
+  async chatStream({
+    model,
+    body,
+    signal,
+  }: ChatCallInput): Promise<AsyncIterable<ChatCompletionChunk>> {
     const res = await postJson(
       this.id,
       `${this.baseUrl}/chat/completions`,
@@ -41,7 +51,9 @@ export class OpenAIAdapter implements ProviderAdapter {
     return (async function* () {
       for await (const evt of readSse(res.body!)) {
         if (evt.data === "[DONE]") return;
-        const parsed = JSON.parse(evt.data) as ChatCompletionChunk & { error?: { message: string } };
+        const parsed = JSON.parse(evt.data) as ChatCompletionChunk & {
+          error?: { message: string };
+        };
         if (parsed.error) throw new UpstreamError(provider, 500, parsed.error.message);
         yield parsed;
       }
@@ -49,8 +61,17 @@ export class OpenAIAdapter implements ProviderAdapter {
   }
 
   async embed(model: string, input: string[], signal: AbortSignal): Promise<EmbedResult> {
-    const res = await postJson(this.id, `${this.baseUrl}/embeddings`, this.headers(), { model, input }, signal);
-    const json = (await res.json()) as { data: Array<{ index: number; embedding: number[] }>; usage?: { prompt_tokens: number } };
+    const res = await postJson(
+      this.id,
+      `${this.baseUrl}/embeddings`,
+      this.headers(),
+      { model, input },
+      signal,
+    );
+    const json = (await res.json()) as {
+      data: Array<{ index: number; embedding: number[] }>;
+      usage?: { prompt_tokens: number };
+    };
     return {
       embeddings: json.data.sort((a, b) => a.index - b.index).map((d) => d.embedding),
       promptTokens: json.usage?.prompt_tokens ?? 0,

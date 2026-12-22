@@ -1,5 +1,12 @@
 import { timingSafeEqual, createHash } from "node:crypto";
-import { CACHE_CONTROLS, PII_MODES, PII_TYPES, ROUTING_POLICIES, PiiVault, detectPii } from "@aegis/core";
+import {
+  CACHE_CONTROLS,
+  PII_MODES,
+  PII_TYPES,
+  ROUTING_POLICIES,
+  PiiVault,
+  detectPii,
+} from "@aegis/core";
 import type { ProviderId } from "@aegis/core";
 import {
   STAT_RANGES,
@@ -31,7 +38,12 @@ export function safeEqual(a: string, b: string): boolean {
 
 const keyFields = {
   name: z.string().trim().min(1).max(120),
-  tenant: z.string().trim().min(1).max(120).regex(/^[\w.-]+$/, "tenant may contain letters, digits, '_', '-' and '.'"),
+  tenant: z
+    .string()
+    .trim()
+    .min(1)
+    .max(120)
+    .regex(/^[\w.-]+$/, "tenant may contain letters, digits, '_', '-' and '.'"),
   rpmLimit: z.number().int().positive().nullable(),
   tpmLimit: z.number().int().positive().nullable(),
   monthlyBudgetUsd: z.number().nonnegative().nullable(),
@@ -41,12 +53,22 @@ const keyFields = {
   metadata: z.record(z.unknown()),
   expiresAt: z.string().datetime({ offset: true }).nullable(),
 };
-const createKeySchema = z.object(keyFields).partial().required({ name: true }).extend({ environment: z.enum(["live", "test"]).optional() }).strict();
+const createKeySchema = z
+  .object(keyFields)
+  .partial()
+  .required({ name: true })
+  .extend({ environment: z.enum(["live", "test"]).optional() })
+  .strict();
 const updateKeySchema = z.object(keyFields).partial().strict();
 
 function range(v: string | undefined): StatRange {
   if (!v) return "24h";
-  if (!(v in STAT_RANGES)) throw errors.badRequest(`range must be one of ${Object.keys(STAT_RANGES).join(", ")}`, "invalid_range", "range");
+  if (!(v in STAT_RANGES))
+    throw errors.badRequest(
+      `range must be one of ${Object.keys(STAT_RANGES).join(", ")}`,
+      "invalid_range",
+      "range",
+    );
   return v as StatRange;
 }
 
@@ -56,8 +78,11 @@ export function adminRoutes(deps: Deps) {
 
   app.use("*", async (c, next) => {
     const header = c.req.header("authorization") ?? "";
-    const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : c.req.header("x-admin-key") ?? "";
-    if (!token || !safeEqual(token, config.ADMIN_API_KEY)) throw errors.unauthorized("Invalid or missing admin API key.");
+    const token = header.toLowerCase().startsWith("bearer ")
+      ? header.slice(7).trim()
+      : (c.req.header("x-admin-key") ?? "");
+    if (!token || !safeEqual(token, config.ADMIN_API_KEY))
+      throw errors.unauthorized("Invalid or missing admin API key.");
     await next();
   });
 
@@ -67,13 +92,20 @@ export function adminRoutes(deps: Deps) {
   };
 
   app.get("/keys", async (c) => {
-    const data = await listKeys(db, { tenant: c.req.query("tenant"), includeRevoked: c.req.query("include_revoked") === "true" });
+    const data = await listKeys(db, {
+      tenant: c.req.query("tenant"),
+      includeRevoked: c.req.query("include_revoked") === "true",
+    });
     return c.json({ data });
   });
 
   app.post("/keys", async (c) => {
     const { environment, ...input } = parseZod(createKeySchema, await readJson(c));
-    const { key, secret } = await createVirtualKey(db, input, generateVirtualKey(environment ?? "live"));
+    const { key, secret } = await createVirtualKey(
+      db,
+      input,
+      generateVirtualKey(environment ?? "live"),
+    );
     return c.json({ key, secret }, 201);
   });
 
@@ -98,10 +130,18 @@ export function adminRoutes(deps: Deps) {
     return c.json(key);
   });
 
-  app.get("/stats/overview", async (c) => c.json(await overviewStats(db, range(c.req.query("range")), c.req.query("key_id"))));
-  app.get("/stats/timeseries", async (c) => c.json({ data: await timeseriesStats(db, range(c.req.query("range")), c.req.query("key_id")) }));
-  app.get("/stats/models", async (c) => c.json({ data: await modelBreakdown(db, range(c.req.query("range")), c.req.query("key_id")) }));
-  app.get("/stats/keys", async (c) => c.json({ data: await keyUsage(db, range(c.req.query("range"))) }));
+  app.get("/stats/overview", async (c) =>
+    c.json(await overviewStats(db, range(c.req.query("range")), c.req.query("key_id"))),
+  );
+  app.get("/stats/timeseries", async (c) =>
+    c.json({ data: await timeseriesStats(db, range(c.req.query("range")), c.req.query("key_id")) }),
+  );
+  app.get("/stats/models", async (c) =>
+    c.json({ data: await modelBreakdown(db, range(c.req.query("range")), c.req.query("key_id")) }),
+  );
+  app.get("/stats/keys", async (c) =>
+    c.json({ data: await keyUsage(db, range(c.req.query("range"))) }),
+  );
 
   app.get("/logs", async (c) => {
     const limit = Math.min(500, Math.max(1, Number(c.req.query("limit") ?? 50) || 50));
@@ -112,7 +152,10 @@ export function adminRoutes(deps: Deps) {
       status: c.req.query("status"),
       model: c.req.query("model"),
     });
-    return c.json({ data, next_cursor: data.length === limit ? data[data.length - 1]!.createdAt : null });
+    return c.json({
+      data,
+      next_cursor: data.length === limit ? data[data.length - 1]!.createdAt : null,
+    });
   });
 
   app.get("/providers", async (c) => {
@@ -135,14 +178,20 @@ export function adminRoutes(deps: Deps) {
   });
 
   app.get("/models", (c) =>
-    c.json({ data: catalog.models.map((m) => ({ ...m, available: providers.isConfigured(m.provider) })) }),
+    c.json({
+      data: catalog.models.map((m) => ({ ...m, available: providers.isConfigured(m.provider) })),
+    }),
   );
 
   app.post("/pii/preview", async (c) => {
     const { text } = parseZod(z.object({ text: z.string().max(100_000) }), await readJson(c));
     const vault = new PiiVault(config.piiEntityTypes);
     const redacted = vault.redact(text);
-    const entities = detectPii(text, config.piiEntityTypes).map((e) => ({ type: e.type, start: e.start, end: e.end }));
+    const entities = detectPii(text, config.piiEntityTypes).map((e) => ({
+      type: e.type,
+      start: e.start,
+      end: e.end,
+    }));
     return c.json({ redacted, entities, counts: vault.stats });
   });
 
@@ -168,7 +217,12 @@ export function adminRoutes(deps: Deps) {
         windowSeconds: config.CIRCUIT_BREAKER_WINDOW_SECONDS,
         cooldownSeconds: config.CIRCUIT_BREAKER_COOLDOWN_SECONDS,
       },
-      options: { routingPolicies: ROUTING_POLICIES, piiModes: PII_MODES, cacheControls: CACHE_CONTROLS, piiTypes: PII_TYPES },
+      options: {
+        routingPolicies: ROUTING_POLICIES,
+        piiModes: PII_MODES,
+        cacheControls: CACHE_CONTROLS,
+        piiTypes: PII_TYPES,
+      },
     }),
   );
 

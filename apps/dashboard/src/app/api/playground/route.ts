@@ -6,7 +6,10 @@ export const dynamic = "force-dynamic";
 export async function POST(req: Request) {
   const key = req.headers.get("x-playground-key");
   if (!key) return Response.json({ error: { message: "Enter a virtual key" } }, { status: 400 });
-  const headers: Record<string, string> = { authorization: `Bearer ${key}`, "content-type": "application/json" };
+  const headers: Record<string, string> = {
+    authorization: `Bearer ${key}`,
+    "content-type": "application/json",
+  };
   for (const h of ["x-aegis-routing-policy", "x-aegis-pii-mode", "x-aegis-cache-control"]) {
     const v = req.headers.get(h);
     if (v) headers[h] = v;
@@ -19,8 +22,14 @@ export async function POST(req: Request) {
       cache: "no-store",
       signal: req.signal,
     });
-    return new Response(upstream.body, { status: upstream.status, headers: relayHeaders(upstream.headers) });
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: relayHeaders(upstream.headers),
+    });
   } catch (err) {
-    return Response.json({ error: { message: `Gateway unreachable: ${(err as Error).message}` } }, { status: 502 });
+    return Response.json(
+      { error: { message: `Gateway unreachable: ${(err as Error).message}` } },
+      { status: 502 },
+    );
   }
 }

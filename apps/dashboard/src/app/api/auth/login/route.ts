@@ -11,7 +11,8 @@ export async function POST(req: Request) {
   res.cookies.set(SESSION_COOKIE, await createSession(), {
     httpOnly: true,
     sameSite: "strict",
-    secure: process.env.NODE_ENV === "production" && process.env.DASHBOARD_INSECURE_COOKIES !== "true",
+    secure:
+      process.env.NODE_ENV === "production" && process.env.DASHBOARD_INSECURE_COOKIES !== "true",
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
   });

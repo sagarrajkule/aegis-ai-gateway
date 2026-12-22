@@ -18,7 +18,8 @@ export async function postJson(
     });
   } catch (err) {
     const e = err as Error;
-    const reason = e.name === "TimeoutError" ? "timed out" : e.name === "AbortError" ? "aborted" : e.message;
+    const reason =
+      e.name === "TimeoutError" ? "timed out" : e.name === "AbortError" ? "aborted" : e.message;
     throw new UpstreamError(provider, null, `${provider} request failed: ${reason}`);
   }
   if (!res.ok) {
@@ -29,7 +30,12 @@ export async function postJson(
     } catch {
       /* keep raw text */
     }
-    throw new UpstreamError(provider, res.status, `${provider} returned HTTP ${res.status}: ${extractMessage(parsed)}`, parsed);
+    throw new UpstreamError(
+      provider,
+      res.status,
+      `${provider} returned HTTP ${res.status}: ${extractMessage(parsed)}`,
+      parsed,
+    );
   }
   return res;
 }

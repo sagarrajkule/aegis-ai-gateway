@@ -6,7 +6,10 @@ const schema = z.object({
   DATABASE_URL: z.string().url(),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(5),
   REDIS_URL: z.string().default("redis://localhost:6379"),
-  RUN_MIGRATIONS: z.enum(["true", "false"]).default("true").transform((v) => v === "true"),
+  RUN_MIGRATIONS: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((v) => v === "true"),
   WORKER_PORT: z.coerce.number().int().positive().default(8081),
   WORKER_GROUP: z.string().default("aegis-telemetry"),
   WORKER_CONSUMER: z.string().optional(),
@@ -21,7 +24,9 @@ export type WorkerConfig = z.infer<typeof schema>;
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): WorkerConfig {
   const parsed = schema.safeParse(env);
   if (!parsed.success) {
-    const issues = parsed.error.issues.map((i) => `  - ${i.path.join(".")}: ${i.message}`).join("\n");
+    const issues = parsed.error.issues
+      .map((i) => `  - ${i.path.join(".")}: ${i.message}`)
+      .join("\n");
     throw new Error(`Invalid configuration:\n${issues}`);
   }
   return parsed.data;

@@ -56,11 +56,17 @@ export class RateLimiter {
     };
   }
 
-  async check(keyId: string, limits: { rpm: number | null; tpm: number | null }, estimatedTokens: number): Promise<RateLimitDecision> {
+  async check(
+    keyId: string,
+    limits: { rpm: number | null; tpm: number | null },
+    estimatedTokens: number,
+  ): Promise<RateLimitDecision> {
     if (!limits.rpm && !limits.tpm) return { allowed: true, retryAfterSeconds: 0, headers: {} };
     const now = Date.now();
     const k = this.keys(keyId, now);
-    const [allowed, reason, rpmUsed, tpmUsed] = (await (this.redis as unknown as AegisRedis).aegisRateLimit(
+    const [allowed, reason, rpmUsed, tpmUsed] = (await (
+      this.redis as unknown as AegisRedis
+    ).aegisRateLimit(
       k.rpmCurr,
       k.rpmPrev,
       k.tpmCurr,
@@ -84,14 +90,23 @@ export class RateLimiter {
       headers["x-ratelimit-reset-tokens"] = `${reset}s`;
     }
     if (allowed === 1) return { allowed: true, retryAfterSeconds: 0, headers };
-    return { allowed: false, reason: reason === 1 ? "rpm" : "tpm", retryAfterSeconds: reset, headers: { ...headers, "retry-after": String(reset) } };
+    return {
+      allowed: false,
+      reason: reason === 1 ? "rpm" : "tpm",
+      retryAfterSeconds: reset,
+      headers: { ...headers, "retry-after": String(reset) },
+    };
   }
 
   /** Account actual token usage once known. */
   async recordTokens(keyId: string, tokens: number): Promise<void> {
     if (tokens <= 0) return;
     const { tpmCurr } = this.keys(keyId, Date.now());
-    await this.redis.multi().incrby(tpmCurr, Math.round(tokens)).pexpire(tpmCurr, WINDOW_MS * 2).exec();
+    await this.redis
+      .multi()
+      .incrby(tpmCurr, Math.round(tokens))
+      .pexpire(tpmCurr, WINDOW_MS * 2)
+      .exec();
   }
 }
 

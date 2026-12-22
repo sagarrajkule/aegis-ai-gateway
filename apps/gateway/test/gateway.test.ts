@@ -67,7 +67,10 @@ describe("chat completions", () => {
   });
 
   it("redacts PII upstream and restores it in the response", async () => {
-    const res = await chat({ messages: user("Contact jane@corp.io or 4111 1111 1111 1111") }, { "x-aegis-cache-control": "bypass" });
+    const res = await chat(
+      { messages: user("Contact jane@corp.io or 4111 1111 1111 1111") },
+      { "x-aegis-cache-control": "bypass" },
+    );
     expect(res.status).toBe(200);
     expect(res.headers.get("x-aegis-pii-redacted")).toBe("2");
     const body = await res.json();
@@ -76,14 +79,20 @@ describe("chat completions", () => {
   });
 
   it("redact-only returns placeholders", async () => {
-    const res = await chat({ messages: user("Contact jane@corp.io") }, { "x-aegis-pii-mode": "redact-only", "x-aegis-cache-control": "bypass" });
+    const res = await chat(
+      { messages: user("Contact jane@corp.io") },
+      { "x-aegis-pii-mode": "redact-only", "x-aegis-cache-control": "bypass" },
+    );
     const body = await res.json();
     expect(body.choices[0].message.content).toContain("[EMAIL_1]");
     expect(body.choices[0].message.content).not.toContain("jane@corp.io");
   });
 
   it("block mode rejects requests containing PII", async () => {
-    const res = await chat({ messages: user("my ssn is 123-45-6789") }, { "x-aegis-pii-mode": "block" });
+    const res = await chat(
+      { messages: user("my ssn is 123-45-6789") },
+      { "x-aegis-pii-mode": "block" },
+    );
     expect(res.status).toBe(400);
     expect((await res.json()).error.code).toBe("pii_detected");
   });
@@ -105,7 +114,11 @@ describe("chat completions", () => {
 
   it("streams SSE and rehydrates placeholders split across chunks", async () => {
     const res = await chat(
-      { stream: true, stream_options: { include_usage: true }, messages: user("email alice@example.org now") },
+      {
+        stream: true,
+        stream_options: { include_usage: true },
+        messages: user("email alice@example.org now"),
+      },
       { "x-aegis-cache-control": "bypass" },
     );
     expect(res.headers.get("content-type")).toContain("text/event-stream");
@@ -125,12 +138,17 @@ describe("chat completions", () => {
   });
 
   it("routes 'auto' by complexity", async () => {
-    const simple = await chat({ model: "auto", messages: user("hi") }, { "x-aegis-cache-control": "bypass" });
+    const simple = await chat(
+      { model: "auto", messages: user("hi") },
+      { "x-aegis-cache-control": "bypass" },
+    );
     expect(simple.headers.get("x-aegis-model")).toBe("mock-fast");
     const hard = await chat(
       {
         model: "auto",
-        messages: user("Analyze step by step and prove the time complexity of this algorithm:\n```python\ndef f(n):\n  return sum(i*j for i in range(n) for j in range(n))\n```"),
+        messages: user(
+          "Analyze step by step and prove the time complexity of this algorithm:\n```python\ndef f(n):\n  return sum(i*j for i in range(n) for j in range(n))\n```",
+        ),
       },
       { "x-aegis-cache-control": "bypass", "x-aegis-routing-policy": "high-accuracy" },
     );
@@ -163,12 +181,20 @@ describe("governance", () => {
     expect(created.status).toBe(201);
     const { secret: limited } = await created.json();
     const statuses: number[] = [];
-    for (let i = 0; i < 3; i++) statuses.push((await chat({ messages: user(`r${i}`) }, { "x-aegis-cache-control": "bypass" }, limited)).status);
+    for (let i = 0; i < 3; i++)
+      statuses.push(
+        (await chat({ messages: user(`r${i}`) }, { "x-aegis-cache-control": "bypass" }, limited))
+          .status,
+      );
     expect(statuses).toEqual([200, 200, 429]);
   });
 
   it("enforces monthly budgets", async () => {
-    const { secret: broke } = await createVirtualKey(deps.db, { name: "broke", tenant, monthlyBudgetUsd: 0 });
+    const { secret: broke } = await createVirtualKey(deps.db, {
+      name: "broke",
+      tenant,
+      monthlyBudgetUsd: 0,
+    });
     const res = await chat({ messages: user("hi") }, {}, broke);
     expect(res.status).toBe(402);
     expect((await res.json()).error.code).toBe("budget_exceeded");
@@ -176,15 +202,26 @@ describe("governance", () => {
 
   it("revoked keys stop working immediately", async () => {
     const { key, secret: s } = await createVirtualKey(deps.db, { name: "revoke-me", tenant });
-    expect((await chat({ messages: user("hi") }, { "x-aegis-cache-control": "bypass" }, s)).status).toBe(200);
-    const del = await app.request(`/admin/keys/${key.id}`, { method: "DELETE", headers: { authorization: `Bearer ${ADMIN}` } });
+    expect(
+      (await chat({ messages: user("hi") }, { "x-aegis-cache-control": "bypass" }, s)).status,
+    ).toBe(200);
+    const del = await app.request(`/admin/keys/${key.id}`, {
+      method: "DELETE",
+      headers: { authorization: `Bearer ${ADMIN}` },
+    });
     expect(del.status).toBe(200);
     expect((await chat({ messages: user("hi") }, {}, s)).status).toBe(401);
   });
 
   it("allowed-model scopes are enforced", async () => {
-    const { secret: scoped } = await createVirtualKey(deps.db, { name: "scoped", tenant, allowedModels: ["mock-fast"] });
-    expect((await chat({ model: "mock-frontier", messages: user("hi") }, {}, scoped)).status).toBe(403);
+    const { secret: scoped } = await createVirtualKey(deps.db, {
+      name: "scoped",
+      tenant,
+      allowedModels: ["mock-fast"],
+    });
+    expect((await chat({ model: "mock-frontier", messages: user("hi") }, {}, scoped)).status).toBe(
+      403,
+    );
   });
 });
 

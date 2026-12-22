@@ -12,7 +12,11 @@ async function main() {
 
   const server = serve({ fetch: app.fetch, hostname: config.HOST, port: config.PORT }, (info) => {
     logger.info(
-      { port: info.port, providers: deps.providers.configured(), semanticCache: deps.cache.semanticEnabled },
+      {
+        port: info.port,
+        providers: deps.providers.configured(),
+        semanticCache: deps.cache.semanticEnabled,
+      },
       "AegisAI gateway listening",
     );
   });

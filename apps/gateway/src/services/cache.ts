@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
-import type { ChatCompletion, ChatCompletionRequest, ChatMessage, RoutingPolicy } from "@aegis/core";
+import type {
+  ChatCompletion,
+  ChatCompletionRequest,
+  ChatMessage,
+  RoutingPolicy,
+} from "@aegis/core";
 import { messageText } from "@aegis/core";
 import type { Redis } from "ioredis";
 import type { Logger } from "../logger.js";
@@ -87,14 +92,36 @@ export class ResponseCache {
       }
       try {
         await this.redis.call(
-          "FT.CREATE", this.indexName, "ON", "HASH", "PREFIX", "1", this.prefix,
-          "SCHEMA", "scope", "TAG", "embedding", "VECTOR", "HNSW", "6",
-          "TYPE", "FLOAT32", "DIM", String(this.embedder.dimensions), "DISTANCE_METRIC", "COSINE",
+          "FT.CREATE",
+          this.indexName,
+          "ON",
+          "HASH",
+          "PREFIX",
+          "1",
+          this.prefix,
+          "SCHEMA",
+          "scope",
+          "TAG",
+          "embedding",
+          "VECTOR",
+          "HNSW",
+          "6",
+          "TYPE",
+          "FLOAT32",
+          "DIM",
+          String(this.embedder.dimensions),
+          "DISTANCE_METRIC",
+          "COSINE",
         );
         this.semanticReady = true;
       } catch (createErr) {
-        if ((createErr as Error).message.includes("Index already exists")) this.semanticReady = true;
-        else this.logger.warn({ err: (createErr as Error).message }, "failed to create semantic index; semantic cache disabled");
+        if ((createErr as Error).message.includes("Index already exists"))
+          this.semanticReady = true;
+        else
+          this.logger.warn(
+            { err: (createErr as Error).message },
+            "failed to create semantic index; semantic cache disabled",
+          );
       }
     }
   }
@@ -104,7 +131,10 @@ export class ResponseCache {
   }
 
   private embedText(messages: ChatMessage[]): string {
-    return messages.map((m) => `${m.role}: ${messageText(m)}`).join("\n").slice(-8000);
+    return messages
+      .map((m) => `${m.role}: ${messageText(m)}`)
+      .join("\n")
+      .slice(-8000);
   }
 
   async lookup(scope: CacheScope, signal: AbortSignal): Promise<CacheLookup | null> {
@@ -116,9 +146,24 @@ export class ResponseCache {
       const vec = await this.embedder.embed(this.embedText(scope.messages), signal);
       const scopeTag = sha256(JSON.stringify(paramsFingerprint(scope)));
       const res = (await this.redis.call(
-        "FT.SEARCH", this.indexName, `(@scope:{${scopeTag}})=>[KNN 1 @embedding $vec AS dist]`,
-        "PARAMS", "2", "vec", Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength),
-        "SORTBY", "dist", "RETURN", "2", "dist", "payload", "LIMIT", "0", "1", "DIALECT", "2",
+        "FT.SEARCH",
+        this.indexName,
+        `(@scope:{${scopeTag}})=>[KNN 1 @embedding $vec AS dist]`,
+        "PARAMS",
+        "2",
+        "vec",
+        Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength),
+        "SORTBY",
+        "dist",
+        "RETURN",
+        "2",
+        "dist",
+        "payload",
+        "LIMIT",
+        "0",
+        "1",
+        "DIALECT",
+        "2",
       )) as [number, ...unknown[]];
       if (!res || res[0] === 0) return null;
       const fields = res[2] as string[];
@@ -126,7 +171,11 @@ export class ResponseCache {
       for (let i = 0; i < fields.length; i += 2) map[fields[i]!] = fields[i + 1]!;
       const similarity = 1 - Number(map.dist);
       if (!(similarity >= this.opts.threshold) || !map.payload) return null;
-      return { entry: JSON.parse(map.payload) as CachedCompletion, kind: "hit-semantic", similarity };
+      return {
+        entry: JSON.parse(map.payload) as CachedCompletion,
+        kind: "hit-semantic",
+        similarity,
+      };
     } catch (err) {
       this.logger.warn({ err: (err as Error).message }, "semantic cache lookup failed");
       return null;
@@ -136,9 +185,17 @@ export class ResponseCache {
   async store(scope: CacheScope, entry: CachedCompletion): Promise<void> {
     const payload = JSON.stringify(entry);
     const hash = exactCacheKey(scope);
-    await this.redis.set(`aegis:cache:{${scope.tenant}}:${hash}`, payload, "EX", this.opts.ttlSeconds);
+    await this.redis.set(
+      `aegis:cache:{${scope.tenant}}:${hash}`,
+      payload,
+      "EX",
+      this.opts.ttlSeconds,
+    );
     if (!this.semanticEligible(scope)) return;
-    const vec = await this.embedder.embed(this.embedText(scope.messages), AbortSignal.timeout(10_000));
+    const vec = await this.embedder.embed(
+      this.embedText(scope.messages),
+      AbortSignal.timeout(10_000),
+    );
     const key = `${this.prefix}${hash}`;
     await this.redis
       .multi()
