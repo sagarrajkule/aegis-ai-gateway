@@ -131,13 +131,14 @@ Keys are also accepted in `x-api-key` and `api-key` headers.
 
 **Request headers** (optional overrides):
 
-| Header                   | Values                                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------- |
-| `x-aegis-routing-policy` | `passthrough` \| `balanced` \| `cost-optimized` \| `high-accuracy`                             |
-| `x-aegis-pii-mode`       | `redact-and-restore` \| `redact-only` \| `block` \| `off` (ignored if the key enforces a mode) |
-| `x-aegis-cache-control`  | `default` \| `bypass` \| `force-refresh`                                                       |
+| Header                    | Values                                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `x-aegis-routing-policy`  | `passthrough` \| `balanced` \| `cost-optimized` \| `high-accuracy`                                                                                            |
+| `x-aegis-pii-mode`        | `redact-and-restore` \| `redact-only` \| `block` \| `off` (ignored if the key enforces a mode)                                                                |
+| `x-aegis-cache-control`   | `default` \| `bypass` \| `force-refresh`                                                                                                                      |
+| `x-aegis-simulate-outage` | `true`: the primary model fails with a simulated 503 so the request fails over. Only for `ag-test-` and sandbox keys; never trips the shared circuit breaker. |
 
-**Response headers**: `x-aegis-request-id`, `x-aegis-cache` (`hit-exact`, `hit-semantic`, `miss`, `bypass`, `bypass-redis-error`), `x-aegis-cache-similarity`, `x-aegis-provider`, `x-aegis-model`, `x-aegis-routing-policy`, `x-aegis-pii-redacted`, `x-aegis-overhead-ms`, `x-ratelimit-*`, and `retry-after` on 429.
+**Response headers**: `x-aegis-request-id`, `x-aegis-cache` (`hit-exact`, `hit-semantic`, `miss`, `bypass`, `bypass-redis-error`), `x-aegis-cache-similarity`, `x-aegis-provider`, `x-aegis-model`, `x-aegis-routing-policy`, `x-aegis-pii-redacted`, `x-aegis-overhead-ms`, `x-aegis-failovers`, `x-aegis-sandbox-remaining` (sandbox keys), `x-ratelimit-*`, and `retry-after` on 429.
 
 Errors use the OpenAI error shape (`{"error":{"message","type","code"}}`) with codes such as `invalid_api_key`, `rate_limit_exceeded_requests`, `rate_limit_exceeded_tokens`, `budget_exceeded`, `pii_detected`, `model_not_allowed`, `no_available_provider`, and `upstream_unavailable`.
 
@@ -177,6 +178,18 @@ All settings are environment variables and are validated at startup. See [`.env.
 | `MAX_FAILOVER_ATTEMPTS`                                                 | `3`                                              | Upstream attempts per request                                                    |
 | `CIRCUIT_BREAKER_*`                                                     | 5 failures / 30 s / 30 s cooldown                | Breaker tuning                                                                   |
 | `REDIS_COMMAND_TIMEOUT_MS`                                              | `200`                                            | Deadline for each Redis call on the request path (see [Resilience](#resilience)) |
+
+## Public sandbox
+
+Set `SANDBOX_VIRTUAL_KEY` (an `ag-live-`/`ag-test-` key you generate) on both the gateway and the dashboard to enable an unauthenticated demo at `/sandbox`. The gateway creates the key on boot with `metadata.sandbox = true`; the dashboard keeps it server-side and never sends it to the browser.
+
+Requests made with a sandbox key are restricted:
+
+- **Per-visitor quota:** `SANDBOX_REQUESTS_PER_HOUR` (default 10) per client IP, counted in Redis. The dashboard forwards the visitor IP from the last `X-Forwarded-For` entry (`SANDBOX_CLIENT_IP_HEADER`). If Redis is down the sandbox returns 503 rather than running without limits.
+- **Small, cheap requests:** `max_tokens` is capped at `SANDBOX_MAX_TOKENS` (300), prompts at `SANDBOX_MAX_INPUT_TOKENS` (1000), and routing is forced to `SANDBOX_MODELS` (`gpt-4o-mini`, `gemini-2.5-flash`, plus the mock models locally) whatever model the client asks for.
+- **Key-wide caps:** `SANDBOX_RPM_LIMIT` (60 requests/minute) and `SANDBOX_MONTHLY_BUDGET_USD` (\$5) apply across all visitors.
+
+The sandbox page has a **Simulate Provider Outage (503)** switch that sends `x-aegis-simulate-outage: true`; the response shows `failover triggered` and the backup model that answered. The operator playground has the same switch for `ag-test-` keys.
 
 ## Resilience
 

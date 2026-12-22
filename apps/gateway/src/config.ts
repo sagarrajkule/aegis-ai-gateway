@@ -67,10 +67,22 @@ const schema = z.object({
   TELEMETRY_STREAM_MAXLEN: z.coerce.number().int().positive().default(1_000_000),
 
   BOOTSTRAP_VIRTUAL_KEY: optionalString,
+  SEED_DEMO_DATA: bool.default("false"),
+
+  // Public sandbox: a key created on boot and held server-side by the dashboard's /sandbox page.
+  SANDBOX_VIRTUAL_KEY: optionalString,
+  SANDBOX_REQUESTS_PER_HOUR: z.coerce.number().int().positive().default(10),
+  SANDBOX_MAX_TOKENS: z.coerce.number().int().positive().default(300),
+  SANDBOX_MAX_INPUT_TOKENS: z.coerce.number().int().positive().default(1000),
+  SANDBOX_MODELS: z.string().default("gpt-4o-mini,gemini-2.5-flash,mock-fast,mock-frontier"),
+  SANDBOX_RPM_LIMIT: z.coerce.number().int().positive().default(60),
+  SANDBOX_MONTHLY_BUDGET_USD: z.coerce.number().nonnegative().default(5),
 });
 
 export type Config = z.infer<typeof schema> & {
   ENABLE_MOCK_PROVIDER: boolean;
+  SEED_DEMO_DATA: boolean;
+  sandboxModels: string[];
   piiEntityTypes: ReadonlySet<PiiType> | undefined;
   corsOrigins: string[] | "*";
 };
@@ -99,6 +111,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     // The mock provider is opt-in, except in non-production setups with no real provider configured.
     ENABLE_MOCK_PROVIDER: c.ENABLE_MOCK_PROVIDER ?? (noRealProvider && c.NODE_ENV !== "production"),
     piiEntityTypes,
+    sandboxModels: c.SANDBOX_MODELS.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
     corsOrigins:
       origins === "*"
         ? "*"

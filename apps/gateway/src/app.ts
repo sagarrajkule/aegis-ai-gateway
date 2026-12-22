@@ -51,6 +51,7 @@ export function createApp(deps: Deps) {
         "x-aegis-routing-policy",
         "x-aegis-pii-mode",
         "x-aegis-cache-control",
+        "x-aegis-simulate-outage",
       ],
       exposeHeaders: [
         "x-request-id",
@@ -62,6 +63,8 @@ export function createApp(deps: Deps) {
         "x-aegis-routing-policy",
         "x-aegis-pii-redacted",
         "x-aegis-overhead-ms",
+        "x-aegis-failovers",
+        "x-aegis-sandbox-remaining",
         "x-ratelimit-limit-requests",
         "x-ratelimit-remaining-requests",
         "x-ratelimit-limit-tokens",

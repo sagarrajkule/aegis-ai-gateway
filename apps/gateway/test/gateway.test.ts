@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createVirtualKey } from "@aegis/db";
+import { createVirtualKey, generateVirtualKey } from "@aegis/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { buildDeps, closeDeps } from "../src/bootstrap.js";
@@ -275,5 +275,90 @@ describe("ops", () => {
       body: JSON.stringify({ text: "PAN ABCPE1234F" }),
     });
     expect((await res.json()).redacted).toBe("PAN [PAN_1]");
+  });
+});
+
+describe("simulated outage", () => {
+  it("fails over without tripping the shared circuit breaker (test keys only)", async () => {
+    const { secret: testKey } = await createVirtualKey(
+      deps.db,
+      { name: "outage", tenant },
+      generateVirtualKey("test"),
+    );
+    const recordFailure = vi.spyOn(deps.breaker, "recordFailure");
+    const res = await chat(
+      { model: "auto", messages: user("hello") },
+      { "x-aegis-simulate-outage": "true" },
+      testKey,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-aegis-model")).toBe("mock-frontier");
+    expect(res.headers.get("x-aegis-failovers")).toBe("1");
+    expect(res.headers.get("x-aegis-cache")).toBe("bypass");
+    expect(recordFailure).not.toHaveBeenCalled();
+    recordFailure.mockRestore();
+
+    const live = await chat({ messages: user("hello") }, { "x-aegis-simulate-outage": "true" });
+    expect(live.status).toBe(403);
+    expect((await live.json()).error.code).toBe("simulate_outage_not_allowed");
+  });
+});
+
+describe("public sandbox", () => {
+  let sandboxKey: string;
+  const ip = `10.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}.7`;
+  const sandboxChat = (body: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    chat(body, { "x-aegis-client-ip": ip, ...headers }, sandboxKey);
+
+  beforeAll(async () => {
+    ({ secret: sandboxKey } = await createVirtualKey(deps.db, {
+      name: "sandbox",
+      tenant: `${tenant}-sandbox`,
+      metadata: { sandbox: true },
+    }));
+  });
+
+  it("forces cheap models and caps max_tokens", async () => {
+    const mock = deps.providers.get("mock")!;
+    const spy = vi.spyOn(mock, "chat");
+    const res = await sandboxChat({
+      model: "gpt-4o",
+      max_tokens: 5000,
+      messages: user("hi there"),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-aegis-model")).toBe("mock-fast");
+    expect(res.headers.get("x-aegis-sandbox-remaining")).toBe("9");
+    expect(spy.mock.calls[0]![0].body.max_tokens).toBe(300);
+    spy.mockRestore();
+  });
+
+  it("demonstrates failover and rejects oversized prompts", async () => {
+    const res = await sandboxChat(
+      { messages: user("failover please") },
+      { "x-aegis-simulate-outage": "true" },
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("x-aegis-model")).toBe("mock-frontier");
+    expect(res.headers.get("x-aegis-failovers")).toBe("1");
+    const long = await sandboxChat({ messages: user("word ".repeat(5000)) });
+    expect(long.status).toBe(400);
+    expect((await long.json()).error.code).toBe("sandbox_prompt_too_long");
+  });
+
+  it("limits each IP to 10 requests per hour", async () => {
+    // Three requests above already counted against this IP.
+    for (let i = 0; i < 7; i++)
+      expect((await sandboxChat({ messages: user(`q${i}`) })).status).toBe(200);
+    const blocked = await sandboxChat({ messages: user("one more") });
+    expect(blocked.status).toBe(429);
+    expect((await blocked.json()).error.code).toBe("sandbox_rate_limited");
+    expect(blocked.headers.get("retry-after")).toBeTruthy();
+    const other = await chat(
+      { messages: user("different visitor") },
+      { "x-aegis-client-ip": `192.0.2.${Math.floor(Math.random() * 250)}` },
+      sandboxKey,
+    );
+    expect(other.status).not.toBe(429);
   });
 });

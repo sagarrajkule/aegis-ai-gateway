@@ -3,6 +3,7 @@ import type {
   ChatCompletionChunk,
   ChatCompletionRequest,
   ModelSpec,
+  RouteDecision,
   TelemetryEvent,
   Usage,
 } from "@aegis/core";
@@ -19,12 +20,14 @@ import {
   scoreComplexity,
   selectRoute,
 } from "@aegis/core";
+import { getConnInfo } from "@hono/node-server/conninfo";
 import type { Context } from "hono";
 import { z } from "zod";
 import { GatewayError, errors } from "../errors.js";
 import { UpstreamError } from "../providers/types.js";
 import { RedisUnavailableError, withRedisDeadline } from "../redis.js";
 import type { CacheScope } from "../services/cache.js";
+import { isSandboxKey, normalizeClientIp } from "../services/sandbox.js";
 import type { AppEnv, Deps } from "../types.js";
 import { resolveOptions } from "./options.js";
 
@@ -159,6 +162,14 @@ function upstreamToGatewayError(err: UpstreamError): GatewayError {
   return new GatewayError(502, err.message, "upstream_error", "upstream_error");
 }
 
+function remoteAddress(c: Context<AppEnv>): string | undefined {
+  try {
+    return getConnInfo(c).remote.address;
+  } catch {
+    return undefined;
+  }
+}
+
 type Upstream =
   | { kind: "json"; completion: ChatCompletion }
   | { kind: "stream"; chunks: AsyncIterable<ChatCompletionChunk> };
@@ -195,6 +206,26 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
         "redis unavailable; failing open",
       );
     };
+
+    // 0. Public sandbox limits and failover simulation.
+    const sandbox = isSandboxKey(key);
+    const simulateOutage = c.req.header("x-aegis-simulate-outage")?.trim().toLowerCase() === "true";
+    if (simulateOutage && !sandbox && !key.keyPrefix.startsWith("ag-test-")) {
+      throw errors.forbidden(
+        "x-aegis-simulate-outage is only honoured for test (ag-test-) and sandbox keys.",
+        "simulate_outage_not_allowed",
+      );
+    }
+    // A cached answer would hide the failover being demonstrated.
+    if (simulateOutage) opts.cacheControl = "bypass";
+    const sandboxHeaders: Record<string, string> = {};
+    if (sandbox) {
+      // Sandbox keys are only held by the dashboard server, which forwards the visitor's IP.
+      const ip = normalizeClientIp(c.req.header("x-aegis-client-ip") ?? remoteAddress(c));
+      const { remaining } = await deps.sandbox.consume(ip);
+      sandboxHeaders["x-aegis-sandbox-remaining"] = String(remaining);
+      deps.sandbox.applyLimits(body);
+    }
 
     // 1. Governance: rate limits & budget.
     const estimated = estimateMessagesTokens(body.messages);
@@ -265,31 +296,33 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       response_format: body.response_format,
     });
     ev.complexity = complexity.score;
-    let route;
-    try {
-      route = selectRoute({
-        requestedModel: body.model,
-        policy: opts.policy,
-        complexity: complexity.score,
-        catalog,
-        isProviderAvailable: (p) => providers.isConfigured(p),
-        allowedModels: key.allowedModels,
-      });
-    } catch (err) {
-      if (!(err instanceof RoutingError)) throw err;
-      if (err.code === "model_not_found")
-        throw new GatewayError(
-          404,
-          err.message,
-          "invalid_request_error",
-          "model_not_found",
-          {},
-          "model",
-        );
-      if (err.code === "model_not_allowed")
-        throw errors.forbidden(err.message, "model_not_allowed");
-      throw new GatewayError(503, err.message, "service_unavailable", "no_available_provider");
-    }
+    let route: RouteDecision;
+    if (sandbox) route = deps.sandbox.route(catalog, (p) => providers.isConfigured(p));
+    else
+      try {
+        route = selectRoute({
+          requestedModel: body.model,
+          policy: opts.policy,
+          complexity: complexity.score,
+          catalog,
+          isProviderAvailable: (p) => providers.isConfigured(p),
+          allowedModels: key.allowedModels,
+        });
+      } catch (err) {
+        if (!(err instanceof RoutingError)) throw err;
+        if (err.code === "model_not_found")
+          throw new GatewayError(
+            404,
+            err.message,
+            "invalid_request_error",
+            "model_not_found",
+            {},
+            "model",
+          );
+        if (err.code === "model_not_allowed")
+          throw errors.forbidden(err.message, "model_not_allowed");
+        throw new GatewayError(503, err.message, "service_unavailable", "no_available_provider");
+      }
     ev.routingPolicy = route.policy;
     if (key.monthlyBudgetUsd != null && route.candidates.some((m) => m.inferred)) {
       throw errors.badRequest(
@@ -301,6 +334,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
 
     const baseHeaders: Record<string, string> = {
       ...rl.headers,
+      ...sandboxHeaders,
       "x-aegis-routing-policy": route.policy,
       "x-aegis-pii-redacted": String(ev.piiCount),
     };
@@ -372,9 +406,37 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     let spec: ModelSpec | null = null;
     let sawOpenCircuit = false;
 
-    for (const candidate of route.candidates.slice(0, config.MAX_FAILOVER_ATTEMPTS)) {
+    for (const [i, candidate] of route.candidates
+      .slice(0, config.MAX_FAILOVER_ATTEMPTS)
+      .entries()) {
       if (clientAbort.signal.aborted) break;
       const adapter = providers.get(candidate.provider)!;
+      if (simulateOutage && i === 0) {
+        // Simulated failures never touch the shared circuit breaker, so they cannot affect other tenants.
+        lastError = new UpstreamError(
+          candidate.provider,
+          503,
+          `${candidate.provider} returned HTTP 503: simulated outage (x-aegis-simulate-outage)`,
+        );
+        ev.attempts.push({
+          provider: candidate.provider,
+          model: candidate.id,
+          status: 503,
+          error: "simulated_outage",
+        });
+        logger.warn(
+          {
+            provider: candidate.provider,
+            model: candidate.id,
+            status: 503,
+            simulated: true,
+            failoverTriggered: true,
+            requestId: ev.id,
+          },
+          "simulated upstream outage; failing over",
+        );
+        continue;
+      }
       const allowed = await guard(() => breaker.allow(candidate.provider)).catch((err) => {
         degrade("circuit-breaker", err);
         return true;
@@ -436,6 +498,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
             provider: candidate.provider,
             model: candidate.id,
             status: err.status,
+            failoverTriggered: true,
             requestId: ev.id,
           },
           "upstream failed; failing over",
@@ -477,6 +540,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       "x-aegis-cache": redisDegraded ? "bypass-redis-error" : ev.cache,
       "x-aegis-model": spec.id,
       "x-aegis-provider": spec.provider,
+      "x-aegis-failovers": String(ev.failovers),
     };
     const routedSpec = spec;
     const settle = (usage: Usage) => {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Badge, ErrorBanner, PageHeader } from "@/components/ui";
 import { api, useApi } from "@/lib/api";
+import { aegisHeaders, readChatStream } from "@/lib/sse";
 
 const SAMPLE =
   "Hi, I'm Priya. Email me at priya.sharma@example.com or call +91 98765 43210. My card is 4111 1111 1111 1111 and PAN ABCPE1234F. Summarize this in one line.";
@@ -21,6 +22,7 @@ export default function PlaygroundPage() {
   const [piiMode, setPiiMode] = useState("redact-and-restore");
   const [cache, setCache] = useState("default");
   const [stream, setStream] = useState(true);
+  const [outage, setOutage] = useState(false);
   const [prompt, setPrompt] = useState(SAMPLE);
   const [redacted, setRedacted] = useState("");
   const [output, setOutput] = useState("");
@@ -65,36 +67,17 @@ export default function PlaygroundPage() {
           "x-aegis-routing-policy": policy,
           "x-aegis-pii-mode": piiMode,
           "x-aegis-cache-control": cache,
+          ...(outage ? { "x-aegis-simulate-outage": "true" } : {}),
         },
         body: JSON.stringify({ model, stream, messages: [{ role: "user", content: prompt }] }),
       });
-      const headers: Record<string, string> = {};
-      res.headers.forEach((v, k) => {
-        if (k.startsWith("x-aegis-")) headers[k.replace("x-aegis-", "")] = v;
-      });
-      setMeta({ status: res.status, headers, ms: 0 });
+      setMeta({ status: res.status, headers: aegisHeaders(res.headers), ms: 0 });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
         throw new Error(body.error?.message ?? `HTTP ${res.status}`);
       }
       if (stream && res.body) {
-        const reader = res.body.getReader();
-        const dec = new TextDecoder();
-        let buf = "";
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buf += dec.decode(value, { stream: true });
-          const lines = buf.split("\n");
-          buf = lines.pop() ?? "";
-          for (const line of lines) {
-            if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
-            const chunk = JSON.parse(line.slice(6));
-            if (chunk.error) throw new Error(chunk.error.message);
-            const delta = chunk.choices?.[0]?.delta?.content;
-            if (delta) setOutput((o) => o + delta);
-          }
-        }
+        await readChatStream(res.body, (d) => setOutput((o) => o + d));
       } else {
         const body = await res.json();
         setOutput(body.choices?.[0]?.message?.content ?? "");
@@ -191,6 +174,18 @@ export default function PlaygroundPage() {
               />{" "}
               Stream
             </label>
+            <label
+              className="flex items-center gap-2 text-sm text-ink-400"
+              title="Requires an ag-test- key. The primary model fails with 503 and the gateway fails over; the shared circuit breaker is not affected."
+            >
+              <input
+                type="checkbox"
+                role="switch"
+                checked={outage}
+                onChange={(e) => setOutage(e.target.checked)}
+              />{" "}
+              Simulate Provider Outage (503)
+            </label>
           </div>
         </div>
         <div className="card flex flex-col">
@@ -208,7 +203,16 @@ export default function PlaygroundPage() {
               {Object.entries(meta.headers)
                 .filter(([k]) => k !== "request-id")
                 .map(([k, v]) => (
-                  <Badge key={k} color={k === "cache" && v.startsWith("hit") ? "blue" : "gray"}>
+                  <Badge
+                    key={k}
+                    color={
+                      k === "cache" && v.startsWith("hit")
+                        ? "blue"
+                        : k === "failovers" && v !== "0"
+                          ? "amber"
+                          : "gray"
+                    }
+                  >
                     {k}: {v}
                   </Badge>
                 ))}

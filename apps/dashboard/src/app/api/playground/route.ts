@@ -10,7 +10,12 @@ export async function POST(req: Request) {
     authorization: `Bearer ${key}`,
     "content-type": "application/json",
   };
-  for (const h of ["x-aegis-routing-policy", "x-aegis-pii-mode", "x-aegis-cache-control"]) {
+  for (const h of [
+    "x-aegis-routing-policy",
+    "x-aegis-pii-mode",
+    "x-aegis-cache-control",
+    "x-aegis-simulate-outage",
+  ]) {
     const v = req.headers.get(h);
     if (v) headers[h] = v;
   }

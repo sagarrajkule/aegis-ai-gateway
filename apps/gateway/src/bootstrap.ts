@@ -11,6 +11,7 @@ import { CircuitBreaker } from "./services/circuit-breaker.js";
 import { createEmbedder } from "./services/embeddings.js";
 import { Metrics } from "./services/metrics.js";
 import { RateLimiter } from "./services/ratelimit.js";
+import { SandboxGuard, isSandboxKey } from "./services/sandbox.js";
 import { TelemetryPublisher } from "./services/telemetry.js";
 import type { Deps } from "./types.js";
 
@@ -47,14 +48,38 @@ export async function buildDeps(
   );
   await cache.init();
 
+  const keyFormat = /^ag-(live|test)-[A-Za-z0-9]{32}$/;
   if (config.BOOTSTRAP_VIRTUAL_KEY) {
     const secret = config.BOOTSTRAP_VIRTUAL_KEY;
-    if (!/^ag-(live|test)-[A-Za-z0-9]{32}$/.test(secret)) {
+    if (!keyFormat.test(secret)) {
       throw new Error("BOOTSTRAP_VIRTUAL_KEY must match ag-(live|test)-<32 base62 chars>");
     }
     if (!(await findKeyByHash(db, hashVirtualKey(secret)))) {
       await createVirtualKey(db, { name: "bootstrap", tenant: "default" }, secret);
       logger.info("bootstrap virtual key created");
+    }
+  }
+  if (config.SANDBOX_VIRTUAL_KEY) {
+    const secret = config.SANDBOX_VIRTUAL_KEY;
+    if (!keyFormat.test(secret)) {
+      throw new Error("SANDBOX_VIRTUAL_KEY must match ag-(live|test)-<32 base62 chars>");
+    }
+    const existing = await findKeyByHash(db, hashVirtualKey(secret));
+    if (!existing) {
+      await createVirtualKey(
+        db,
+        {
+          name: "public-sandbox",
+          tenant: "sandbox",
+          rpmLimit: config.SANDBOX_RPM_LIMIT,
+          monthlyBudgetUsd: config.SANDBOX_MONTHLY_BUDGET_USD,
+          metadata: { sandbox: true },
+        },
+        secret,
+      );
+      logger.info("public sandbox key created");
+    } else if (!isSandboxKey(existing)) {
+      throw new Error("SANDBOX_VIRTUAL_KEY belongs to an existing non-sandbox key; use a new key");
     }
   }
 
@@ -67,6 +92,13 @@ export async function buildDeps(
     providers,
     auth: new KeyAuthenticator(db, redis, config.REDIS_COMMAND_TIMEOUT_MS),
     rateLimiter: new RateLimiter(redis),
+    sandbox: new SandboxGuard(redis, {
+      requestsPerHour: config.SANDBOX_REQUESTS_PER_HOUR,
+      maxTokens: config.SANDBOX_MAX_TOKENS,
+      maxInputTokens: config.SANDBOX_MAX_INPUT_TOKENS,
+      models: config.sandboxModels,
+      redisTimeoutMs: config.REDIS_COMMAND_TIMEOUT_MS,
+    }),
     budget: new BudgetGuard(redis, db),
     breaker: new CircuitBreaker(redis, {
       failureThreshold: config.CIRCUIT_BREAKER_FAILURE_THRESHOLD,
