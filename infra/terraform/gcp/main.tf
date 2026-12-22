@@ -162,13 +162,15 @@ locals {
     DASHBOARD_SESSION_SECRET = random_password.session.result
   })
   provider_secret_names = keys(nonsensitive(var.provider_secrets))
+  # Names only; derived separately so for_each does not inherit the values' sensitivity.
+  secret_names = toset(concat(local.provider_secret_names, ["DATABASE_URL", "ADMIN_API_KEY", "DASHBOARD_PASSWORD", "DASHBOARD_SESSION_SECRET"]))
   # Cloud Run deterministic service URL (avoids a dependency cycle between services).
   gateway_url = "https://${var.name}-gateway-${data.google_project.current.number}.${var.region}.run.app"
   redis_url   = "redis://${google_redis_instance.cache.host}:${google_redis_instance.cache.port}"
 }
 
 resource "google_secret_manager_secret" "s" {
-  for_each  = toset(keys(local.secret_values))
+  for_each  = local.secret_names
   secret_id = "${var.name}-${lower(replace(each.key, "_", "-"))}"
   replication {
     auto {}
