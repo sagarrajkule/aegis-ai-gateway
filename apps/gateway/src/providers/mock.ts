@@ -4,7 +4,7 @@ import { nowSeconds, randomId } from "./http.js";
 import type { ChatCallInput, EmbedResult, ProviderAdapter } from "./types.js";
 import { UpstreamError } from "./types.js";
 
-const FAIL_DIRECTIVE = /\[\[mock:fail:(\d{3})\]\]/;
+const FAIL_DIRECTIVE = /\[\[mock:fail:(\d{3})(?::([\w.-]+))?\]\]/;
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -20,7 +20,8 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 /**
  * Deterministic offline provider for local development, demos and tests.
  * Echoes the (already redacted) last user message so PII round-trips are observable.
- * Include "[[mock:fail:503]]" in a prompt to simulate an upstream failure.
+ * Include "[[mock:fail:503]]" in a prompt to simulate an upstream failure, or
+ * "[[mock:fail:503:mock-fast]]" to fail only that model (demonstrates failover).
  */
 export class MockAdapter implements ProviderAdapter {
   readonly id = "mock" as const;
@@ -38,7 +39,7 @@ export class MockAdapter implements ProviderAdapter {
     const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
     const text = lastUser ? messageText(lastUser) : "";
     const fail = FAIL_DIRECTIVE.exec(text);
-    if (fail) throw new UpstreamError(this.id, Number(fail[1]), `mock injected failure ${fail[1]}`);
+    if (fail && (!fail[2] || fail[2] === model)) throw new UpstreamError(this.id, Number(fail[1]), `mock injected failure ${fail[1]}`);
     return `[${model}] You said: "${text}". This is a mock response from AegisAI.`;
   }
 

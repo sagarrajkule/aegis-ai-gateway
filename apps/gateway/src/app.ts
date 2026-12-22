@@ -9,7 +9,8 @@ import { healthRoutes } from "./routes/health.js";
 import { v1Routes } from "./routes/v1.js";
 import type { AppEnv, Deps } from "./types.js";
 
-const REQUEST_ID = /^[\w.:-]{1,128}$/;
+// Request ids double as telemetry primary keys, so only well-formed UUIDs are accepted from clients.
+const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createApp(deps: Deps) {
   const { config, logger } = deps;

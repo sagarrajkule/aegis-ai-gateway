@@ -137,6 +137,10 @@ export function selectRoute(input: RouteInput): RouteDecision {
     ordered = tierModels;
   }
 
+  if (tier === "fast" && policy !== "passthrough") {
+    // Upgrading is always quality-safe: frontier models are last-resort failover for the fast tier.
+    ordered = [...ordered, ...catalog.byTier("frontier").filter(isAllowed).sort(byPrice)];
+  }
   const candidates = dedupe(ordered).filter((m) => isProviderAvailable(m.provider));
   if (candidates.length === 0) {
     throw new RoutingError(

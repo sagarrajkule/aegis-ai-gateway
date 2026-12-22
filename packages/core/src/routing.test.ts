@@ -70,9 +70,9 @@ describe("selectRoute", () => {
     );
   });
 
-  it("falls back to the mock provider only when nothing else is configured", () => {
+  it("falls back to the mock provider only when nothing else is configured, with frontier as last resort", () => {
     const r = selectRoute({ requestedModel: "auto", policy: "balanced", complexity: 0, catalog, isProviderAvailable: (p) => p === "mock" });
-    expect(r.candidates.map((m) => m.id)).toEqual(["mock-fast"]);
+    expect(r.candidates.map((m) => m.id)).toEqual(["mock-fast", "mock-frontier"]);
   });
 });
 
