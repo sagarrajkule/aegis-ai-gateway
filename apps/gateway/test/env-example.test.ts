@@ -15,3 +15,20 @@ describe(".env.example", () => {
     expect(() => loadConfig(parseEnv(envExample) as NodeJS.ProcessEnv)).not.toThrow();
   });
 });
+
+describe("boolean settings", () => {
+  const base = parseEnv(envExample) as NodeJS.ProcessEnv;
+  const flags = ["RUN_MIGRATIONS", "CACHE_ENABLED", "SEMANTIC_CACHE_ENABLED"] as const;
+
+  it("default to on when unset", () => {
+    const env = { ...base };
+    for (const f of flags) delete env[f];
+    const c = loadConfig(env);
+    for (const f of flags) expect(c[f]).toBe(true);
+  });
+
+  it("are off when set to an empty value", () => {
+    const c = loadConfig({ ...base, ...Object.fromEntries(flags.map((f) => [f, ""])) });
+    for (const f of flags) expect(c[f]).toBe(false);
+  });
+});
