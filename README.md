@@ -137,7 +137,7 @@ Keys are also accepted in `x-api-key` and `api-key` headers.
 | `x-aegis-pii-mode`       | `redact-and-restore` \| `redact-only` \| `block` \| `off` (ignored if the key enforces a mode) |
 | `x-aegis-cache-control`  | `default` \| `bypass` \| `force-refresh`                                                       |
 
-**Response headers**: `x-aegis-request-id`, `x-aegis-cache` (`hit-exact`, `hit-semantic`, `miss`, `bypass`), `x-aegis-cache-similarity`, `x-aegis-provider`, `x-aegis-model`, `x-aegis-routing-policy`, `x-aegis-pii-redacted`, `x-aegis-overhead-ms`, `x-ratelimit-*`, and `retry-after` on 429.
+**Response headers**: `x-aegis-request-id`, `x-aegis-cache` (`hit-exact`, `hit-semantic`, `miss`, `bypass`, `bypass-redis-error`), `x-aegis-cache-similarity`, `x-aegis-provider`, `x-aegis-model`, `x-aegis-routing-policy`, `x-aegis-pii-redacted`, `x-aegis-overhead-ms`, `x-ratelimit-*`, and `retry-after` on 429.
 
 Errors use the OpenAI error shape (`{"error":{"message","type","code"}}`) with codes such as `invalid_api_key`, `rate_limit_exceeded_requests`, `rate_limit_exceeded_tokens`, `budget_exceeded`, `pii_detected`, `model_not_allowed`, `no_available_provider`, and `upstream_unavailable`.
 
@@ -158,24 +158,40 @@ Errors use the OpenAI error shape (`{"error":{"message","type","code"}}`) with c
 | Endpoint       | Description                                      |
 | -------------- | ------------------------------------------------ |
 | `GET /healthz` | Liveness                                         |
-| `GET /readyz`  | Readiness (Postgres and Redis)                   |
+| `GET /readyz`  | Readiness (Postgres; Redis down = `degraded`)    |
 | `GET /metrics` | Prometheus metrics; protect with `METRICS_TOKEN` |
 
 ## Configuration
 
 All settings are environment variables and are validated at startup. See [`.env.example`](.env.example) for the full list. The most important ones:
 
-| Variable                                                                | Default                                          | Description                                                                    |
-| ----------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `DATABASE_URL`, `REDIS_URL`                                             | —                                                | Postgres 16 and Redis connection strings                                       |
-| `ADMIN_API_KEY`                                                         | —                                                | Required, at least 16 characters                                               |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`                 | —                                                | Configure at least one in production                                           |
-| `ENABLE_MOCK_PROVIDER`                                                  | on when no provider is configured                | Never enabled in production                                                    |
-| `DEFAULT_ROUTING_POLICY` / `DEFAULT_PII_MODE` / `DEFAULT_CACHE_CONTROL` | `passthrough` / `redact-and-restore` / `default` | Gateway-wide defaults                                                          |
-| `SEMANTIC_CACHE_THRESHOLD`                                              | `0.94`                                           | Minimum cosine similarity for a semantic hit                                   |
-| `SEMANTIC_CACHE_EMBEDDINGS`                                             | `local`                                          | `local` (in-process hashing embedder, no network calls), `openai`, or `gemini` |
-| `MAX_FAILOVER_ATTEMPTS`                                                 | `3`                                              | Upstream attempts per request                                                  |
-| `CIRCUIT_BREAKER_*`                                                     | 5 failures / 30 s / 30 s cooldown                | Breaker tuning                                                                 |
+| Variable                                                                | Default                                          | Description                                                                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `REDIS_URL`                                             | —                                                | Postgres 16 and Redis connection strings                                         |
+| `ADMIN_API_KEY`                                                         | —                                                | Required, at least 16 characters                                                 |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`                 | —                                                | Configure at least one in production                                             |
+| `ENABLE_MOCK_PROVIDER`                                                  | on when no provider is configured                | Never enabled in production                                                      |
+| `DEFAULT_ROUTING_POLICY` / `DEFAULT_PII_MODE` / `DEFAULT_CACHE_CONTROL` | `passthrough` / `redact-and-restore` / `default` | Gateway-wide defaults                                                            |
+| `SEMANTIC_CACHE_THRESHOLD`                                              | `0.94`                                           | Minimum cosine similarity for a semantic hit                                     |
+| `SEMANTIC_CACHE_EMBEDDINGS`                                             | `local`                                          | `local` (in-process hashing embedder, no network calls), `openai`, or `gemini`   |
+| `MAX_FAILOVER_ATTEMPTS`                                                 | `3`                                              | Upstream attempts per request                                                    |
+| `CIRCUIT_BREAKER_*`                                                     | 5 failures / 30 s / 30 s cooldown                | Breaker tuning                                                                   |
+| `REDIS_COMMAND_TIMEOUT_MS`                                              | `200`                                            | Deadline for each Redis call on the request path (see [Resilience](#resilience)) |
+
+## Resilience
+
+Redis is on the hot path but is not allowed to take the gateway down. Every Redis call made while serving a request has a `REDIS_COMMAND_TIMEOUT_MS` deadline (200 ms by default), and calls fail immediately while the client is reconnecting. When Redis is unavailable the gateway **fails open**:
+
+| Component        | Behaviour without Redis                                             |
+| ---------------- | ------------------------------------------------------------------- |
+| Key lookup       | Resolved from Postgres (the Redis key cache is skipped)             |
+| Rate limits      | Not enforced for the request                                        |
+| Monthly budgets  | Still enforced, from month-to-date spend in Postgres                |
+| Response cache   | Skipped; the response carries `x-aegis-cache: bypass-redis-error`   |
+| Circuit breakers | Treated as closed; failover across candidates still applies         |
+| Telemetry        | Best-effort; events that cannot be published are dropped and logged |
+
+Each degradation is logged as a structured `redis unavailable; failing open` warning, and `/readyz` reports `degraded` (HTTP 200) so load balancers keep routing traffic. Only an unreachable Postgres makes the gateway not ready. The public sandbox is the exception: it fails closed (HTTP 503) because its per-IP limit cannot be enforced.
 
 ## Security model
 

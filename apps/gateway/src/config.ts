@@ -20,6 +20,8 @@ const schema = z.object({
   DATABASE_URL: z.string().url(),
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
   REDIS_URL: z.string().default("redis://localhost:6379"),
+  // Per-operation deadline on the request path; on timeout the gateway fails open (see README).
+  REDIS_COMMAND_TIMEOUT_MS: z.coerce.number().int().positive().default(200),
   RUN_MIGRATIONS: bool.default("true"),
 
   ADMIN_API_KEY: z.string().min(16, "ADMIN_API_KEY must be at least 16 characters"),

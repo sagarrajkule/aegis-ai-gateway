@@ -23,6 +23,7 @@ import type { Context } from "hono";
 import { z } from "zod";
 import { GatewayError, errors } from "../errors.js";
 import { UpstreamError } from "../providers/types.js";
+import { RedisUnavailableError, withRedisDeadline } from "../redis.js";
 import type { CacheScope } from "../services/cache.js";
 import type { AppEnv, Deps } from "../types.js";
 import { resolveOptions } from "./options.js";
@@ -183,9 +184,25 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     ev.piiMode = opts.piiMode;
     ev.routingPolicy = opts.policy;
 
+    // Redis outages degrade the request (no cache, unenforced limits) instead of failing it.
+    const guard = <T>(op: () => Promise<T>) =>
+      withRedisDeadline(deps.redis, config.REDIS_COMMAND_TIMEOUT_MS, op);
+    let redisDegraded = false;
+    const degrade = (component: string, err: unknown) => {
+      redisDegraded = true;
+      logger.warn(
+        { component, err: (err as Error).message, requestId: ev.id },
+        "redis unavailable; failing open",
+      );
+    };
+
     // 1. Governance: rate limits & budget.
     const estimated = estimateMessagesTokens(body.messages);
-    const rl = await rateLimiter.check(key.id, { rpm: key.rpmLimit, tpm: key.tpmLimit }, estimated);
+    const limits = { rpm: key.rpmLimit, tpm: key.tpmLimit };
+    const rl = await guard(() => rateLimiter.check(key.id, limits, estimated)).catch((err) => {
+      degrade("rate-limit", err);
+      return { allowed: true as const, retryAfterSeconds: 0, headers: {} };
+    });
     if (!rl.allowed) {
       throw new GatewayError(
         429,
@@ -197,7 +214,10 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
         rl.headers,
       );
     }
-    const spend = await budget.check(key.id, key.monthlyBudgetUsd);
+    const spend = await guard(() => budget.check(key.id, key.monthlyBudgetUsd)).catch((err) => {
+      degrade("budget", err);
+      return budget.checkFromDb(key.id, key.monthlyBudgetUsd);
+    });
     if (!spend.allowed) {
       throw new GatewayError(
         402,
@@ -294,9 +314,10 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       messages,
     };
     ev.cache = opts.cacheControl === "default" ? "miss" : "bypass";
-    if (opts.cacheControl === "default") {
+    if (opts.cacheControl === "default" && !redisDegraded) {
       const found = await cache.lookup(scope, c.req.raw.signal).catch((err: Error) => {
-        logger.warn({ err: err.message }, "cache lookup failed");
+        if (err instanceof RedisUnavailableError) degrade("cache", err);
+        else logger.warn({ err: err.message }, "cache lookup failed");
         return null;
       });
       // Keys in a tenant share cache entries, but never receive output from a model they may not use.
@@ -338,6 +359,8 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       }
     }
 
+    if (redisDegraded) ev.cache = "bypass";
+
     // 5. Upstream call with cross-provider failover.
     const upstreamBody: ChatCompletionRequest = { ...body, messages, ...redactedExtras };
     const clientAbort = new AbortController();
@@ -352,7 +375,11 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     for (const candidate of route.candidates.slice(0, config.MAX_FAILOVER_ATTEMPTS)) {
       if (clientAbort.signal.aborted) break;
       const adapter = providers.get(candidate.provider)!;
-      if (!(await breaker.allow(candidate.provider))) {
+      const allowed = await guard(() => breaker.allow(candidate.provider)).catch((err) => {
+        degrade("circuit-breaker", err);
+        return true;
+      });
+      if (!allowed) {
         sawOpenCircuit = true;
         ev.attempts.push({
           provider: candidate.provider,
@@ -400,7 +427,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
         });
         if (!err.retryable) throw upstreamToGatewayError(err);
         if (clientAbort.signal.aborted) break;
-        if (await breaker.recordFailure(candidate.provider).catch(() => false)) {
+        if (await guard(() => breaker.recordFailure(candidate.provider)).catch(() => false)) {
           metrics.circuitOpened.inc({ provider: candidate.provider });
           logger.warn({ provider: candidate.provider }, "circuit breaker opened");
         }
@@ -447,7 +474,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     ev.provider = spec.provider;
     const headers: Record<string, string> = {
       ...baseHeaders,
-      "x-aegis-cache": ev.cache,
+      "x-aegis-cache": redisDegraded ? "bypass-redis-error" : ev.cache,
       "x-aegis-model": spec.id,
       "x-aegis-provider": spec.provider,
     };
@@ -468,7 +495,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     };
     const storeInCache = (completion: ChatCompletion) => {
       // With PII mode off the completion may echo raw identifiers; never persist it.
-      if (opts.cacheControl === "bypass" || opts.piiMode === "off") return;
+      if (opts.cacheControl === "bypass" || opts.piiMode === "off" || redisDegraded) return;
       if (completion.choices.some((ch) => ch.finish_reason === "content_filter")) return;
       cache
         .store(scope, {

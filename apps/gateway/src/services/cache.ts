@@ -8,6 +8,7 @@ import type {
 import { messageText } from "@aegis/core";
 import type { Redis } from "ioredis";
 import type { Logger } from "../logger.js";
+import { RedisUnavailableError, withRedisDeadline } from "../redis.js";
 import type { Embedder } from "./embeddings.js";
 
 const MAX_SEMANTIC_CHARS = 8000;
@@ -68,7 +69,12 @@ export class ResponseCache {
   constructor(
     private readonly redis: Redis,
     private readonly logger: Logger,
-    private readonly opts: { ttlSeconds: number; semanticEnabled: boolean; threshold: number },
+    private readonly opts: {
+      ttlSeconds: number;
+      semanticEnabled: boolean;
+      threshold: number;
+      redisTimeoutMs?: number;
+    },
     private readonly embedder: Embedder,
   ) {
     const tag = sha256(embedder.name).slice(0, 8);
@@ -148,31 +154,39 @@ export class ResponseCache {
 
   async lookup(scope: CacheScope, signal: AbortSignal): Promise<CacheLookup | null> {
     const exactKey = `aegis:cache:{${scope.tenant}}:${exactCacheKey(scope)}`;
-    const raw = await this.redis.get(exactKey);
+    const raw = await this.deadline(() => this.redis.get(exactKey));
     if (raw) return { entry: JSON.parse(raw) as CachedCompletion, kind: "hit-exact" };
     if (!this.semanticEligible(scope)) return null;
+    let vec: Float32Array;
     try {
-      const vec = await this.embedder.embed(this.embedText(scope.messages), signal);
+      vec = await this.embedder.embed(this.embedText(scope.messages), signal);
+    } catch (err) {
+      this.logger.warn({ err: (err as Error).message }, "semantic cache embedding failed");
+      return null;
+    }
+    try {
       const scopeTag = sha256(JSON.stringify(paramsFingerprint(scope)));
-      const res = (await this.redis.call(
-        "FT.SEARCH",
-        this.indexName,
-        `(@scope:{${scopeTag}})=>[KNN 1 @embedding $vec AS dist]`,
-        "PARAMS",
-        "2",
-        "vec",
-        Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength),
-        "SORTBY",
-        "dist",
-        "RETURN",
-        "2",
-        "dist",
-        "payload",
-        "LIMIT",
-        "0",
-        "1",
-        "DIALECT",
-        "2",
+      const res = (await this.deadline(() =>
+        this.redis.call(
+          "FT.SEARCH",
+          this.indexName,
+          `(@scope:{${scopeTag}})=>[KNN 1 @embedding $vec AS dist]`,
+          "PARAMS",
+          "2",
+          "vec",
+          Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength),
+          "SORTBY",
+          "dist",
+          "RETURN",
+          "2",
+          "dist",
+          "payload",
+          "LIMIT",
+          "0",
+          "1",
+          "DIALECT",
+          "2",
+        ),
       )) as [number, ...unknown[]];
       if (!res || res[0] === 0) return null;
       const fields = res[2] as string[];
@@ -186,9 +200,14 @@ export class ResponseCache {
         similarity,
       };
     } catch (err) {
+      if (err instanceof RedisUnavailableError) throw err;
       this.logger.warn({ err: (err as Error).message }, "semantic cache lookup failed");
       return null;
     }
+  }
+
+  private deadline<T>(op: () => Promise<T>): Promise<T> {
+    return withRedisDeadline(this.redis, this.opts.redisTimeoutMs ?? 200, op);
   }
 
   async store(scope: CacheScope, entry: CachedCompletion): Promise<void> {

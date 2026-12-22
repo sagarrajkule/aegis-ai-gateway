@@ -37,6 +37,7 @@ export async function buildDeps(
       ttlSeconds: config.CACHE_TTL_SECONDS,
       semanticEnabled: config.CACHE_ENABLED && config.SEMANTIC_CACHE_ENABLED,
       threshold: config.SEMANTIC_CACHE_THRESHOLD,
+      redisTimeoutMs: config.REDIS_COMMAND_TIMEOUT_MS,
     },
     createEmbedder(
       config.SEMANTIC_CACHE_EMBEDDINGS,
@@ -64,7 +65,7 @@ export async function buildDeps(
     db,
     catalog,
     providers,
-    auth: new KeyAuthenticator(db, redis),
+    auth: new KeyAuthenticator(db, redis, config.REDIS_COMMAND_TIMEOUT_MS),
     rateLimiter: new RateLimiter(redis),
     budget: new BudgetGuard(redis, db),
     breaker: new CircuitBreaker(redis, {
