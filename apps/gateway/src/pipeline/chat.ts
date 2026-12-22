@@ -549,6 +549,7 @@ interface StreamArgs {
 async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
   const { vault, includeUsage } = args;
   const rehydrators = new Map<string, StreamRehydrator>();
+  const customToolKeys = new Set<string>();
   const rh = (k: string) => {
     let r = rehydrators.get(k);
     if (!r) rehydrators.set(k, (r = new StreamRehydrator(vault!)));
@@ -597,8 +598,10 @@ async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
                 tc.function.arguments = rh(`${ch.index}:${tc.index}`).push(tc.function.arguments);
               // OpenAI custom tools stream their free-text input in `custom.input`.
               const custom = (tc as { custom?: { input?: unknown } }).custom;
-              if (custom && typeof custom.input === "string" && custom.input)
+              if (custom && typeof custom.input === "string" && custom.input) {
+                customToolKeys.add(`${ch.index}:${tc.index}`);
                 custom.input = rh(`${ch.index}:${tc.index}`).push(custom.input);
+              }
             }
           }
         }
@@ -611,6 +614,20 @@ async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
                 ...chunk,
                 choices: [{ index: ch.index, delta: { content: tail }, finish_reason: null }],
               });
+            }
+            // Tool-call arguments can also end with text held back as a possible placeholder.
+            for (const [key, r] of rehydrators) {
+              const [choice, toolIndex] = key.split(":");
+              if (toolIndex === undefined || Number(choice) !== ch.index) continue;
+              const rest = r.flush();
+              if (!rest) continue;
+              const call = customToolKeys.has(key)
+                ? { index: Number(toolIndex), custom: { input: rest } }
+                : { index: Number(toolIndex), function: { arguments: rest } };
+              yield emit({
+                ...chunk,
+                choices: [{ index: ch.index, delta: { tool_calls: [call] }, finish_reason: null }],
+              } as typeof chunk);
             }
           }
         }
