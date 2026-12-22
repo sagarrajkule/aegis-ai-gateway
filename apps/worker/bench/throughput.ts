@@ -100,17 +100,18 @@ async function main() {
     const t1 = performance.now();
     const loops = consumers.map((c) => c.run());
     const count = (f: (c: TelemetryConsumer) => number) => consumers.reduce((n, c) => n + f(c), 0);
+    let consumeS = 0;
     try {
       while (count((c) => c.stats.processed) < EVENTS) {
         if (count((c) => c.stats.failedBatches) > 0)
           throw new Error("a telemetry batch failed to persist; see the worker log above");
         await new Promise((r) => setTimeout(r, 20));
       }
+      consumeS = (performance.now() - t1) / 1000;
     } finally {
       for (const c of consumers) c.stop();
       await Promise.allSettled(loops);
     }
-    const consumeS = (performance.now() - t1) / 1000;
 
     const { rows } = await db.query<{ n: string }>(
       "SELECT count(*) AS n FROM request_logs WHERE tenant = $1",
