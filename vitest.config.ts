@@ -28,8 +28,8 @@ export default defineConfig({
         "packages/db/src/seed-cli.ts",
       ],
       reporter: ["text-summary", "text", "html"],
-      // Floor a few points under the measured baseline; raise it as coverage grows.
-      thresholds: { lines: 84, statements: 84, functions: 92, branches: 76 },
+      // Floor a few points under the measured baseline (Vitest 4 counting); raise it as coverage grows.
+      thresholds: { lines: 82, statements: 79, functions: 82, branches: 66 },
     },
   },
 });

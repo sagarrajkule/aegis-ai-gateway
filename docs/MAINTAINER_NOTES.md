@@ -52,7 +52,7 @@ Read this when you come back to the project after a break. It records what the o
 | Area                                                                  | Verified by                                                                                                                            | Not verified                                                                        |
 | --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | Gateway pipeline, PII, cache, limits, budgets, failover, Redis outage | Automated integration tests against real Postgres + Redis (`pnpm test`)                                                                | —                                                                                   |
-| Coverage                                                              | `pnpm test:coverage`: about 86% lines, 79% branches, 95% functions                                                                     | `apps/*/src/index.ts` entrypoints are excluded (covered only by the Compose checks) |
+| Coverage                                                              | `pnpm test:coverage`: about 84% lines, 68% branches, 85% functions (Vitest 4 counting, stricter than earlier versions)                 | `apps/*/src/index.ts` entrypoints are excluded (covered only by the Compose checks) |
 | Provider adapters (OpenAI, Anthropic, Gemini)                         | Unit tests with recorded-style responses and the offline `mock` provider                                                               | **Never run against real provider APIs or keys**                                    |
 | Dashboard UI, playground, sandbox                                     | Browser tests against the Compose stack                                                                                                | Sandbox per-IP limit from more than one IP                                          |
 | Latency                                                               | `pnpm benchmark` (numbers in README "Performance")                                                                                     | Production hardware / network                                                       |
@@ -75,33 +75,38 @@ Read this when you come back to the project after a break. It records what the o
 
 ## 5. Open items
 
-| Item                                              | Status / what it needs                                        |
-| ------------------------------------------------- | ------------------------------------------------------------- |
-| Test with real OpenAI, Anthropic and Gemini keys  | Deliberately skipped so far; needs at least one real API key. |
-| Validate `DEPLOY.md` on the real managed services | Needs Upstash Redis and Neon or Supabase connection URLs.     |
-| Reclaim abandoned budget reservations             | Would need reservation expiry or a sweeper.                   |
-| Raise coverage floor                              | Raise the thresholds in `vitest.config.ts` as coverage grows. |
+| Item                                              | Status / what it needs                                                                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Test with real OpenAI, Anthropic and Gemini keys  | Deliberately skipped so far; needs at least one real API key.                                                                                            |
+| Validate `DEPLOY.md` on the real managed services | Needs Upstash Redis and Neon or Supabase connection URLs.                                                                                                |
+| Reclaim abandoned budget reservations             | Would need reservation expiry or a sweeper.                                                                                                              |
+| Raise coverage floor                              | Raise the thresholds in `vitest.config.ts` as coverage grows.                                                                                            |
+| Dependency advisories                             | `pnpm audit` shows one low-severity esbuild advisory inside `tsup` (affects esbuild's dev server, which is not used). Rerun `pnpm audit` before go-live. |
 
 ---
 
 ## 6. Project history
 
-| PR                                                              | What it added                                                                           |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| [#1](https://github.com/sagarrajkule/aegis-ai-gateway/pull/1)   | Initial gateway, worker, dashboard, Terraform, CI                                       |
-| [#2](https://github.com/sagarrajkule/aegis-ai-gateway/pull/2)   | Mermaid architecture diagram in the README                                              |
-| [#3](https://github.com/sagarrajkule/aegis-ai-gateway/pull/3)   | Redis fail-open, public sandbox, outage simulation, demo seeder, benchmark, `DEPLOY.md` |
-| [#4](https://github.com/sagarrajkule/aegis-ai-gateway/pull/4)   | Project guide                                                                           |
-| [#5](https://github.com/sagarrajkule/aegis-ai-gateway/pull/5)   | Budgeted keys fail closed while Redis is down                                           |
-| [#7](https://github.com/sagarrajkule/aegis-ai-gateway/pull/7)   | Telemetry written straight to Postgres during Redis outages                             |
-| [#8](https://github.com/sagarrajkule/aegis-ai-gateway/pull/8)   | Budget reservations before provider calls                                               |
-| [#9](https://github.com/sagarrajkule/aegis-ai-gateway/pull/9)   | Worker throughput benchmark (and a batch-size fix it uncovered)                         |
-| [#10](https://github.com/sagarrajkule/aegis-ai-gateway/pull/10) | Optional Presidio name/location detection                                               |
-| [#11](https://github.com/sagarrajkule/aegis-ai-gateway/pull/11) | Local managed-service simulation and `DEPLOY.md` fixes                                  |
-| [#12](https://github.com/sagarrajkule/aegis-ai-gateway/pull/12) | Coverage tooling, CI floor and new unit/integration tests                               |
-| [#13](https://github.com/sagarrajkule/aegis-ai-gateway/pull/13) | Docs refresh: test map and undocumented settings                                        |
-| [#14](https://github.com/sagarrajkule/aegis-ai-gateway/pull/14) | Maintainer notes and slide overview                                                     |
-| [#15](https://github.com/sagarrajkule/aegis-ai-gateway/pull/15) | Removed the unused `TRUST_PROXY` setting                                                |
+| PR                                                              | What it added                                                                                            |
+| --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [#1](https://github.com/sagarrajkule/aegis-ai-gateway/pull/1)   | Initial gateway, worker, dashboard, Terraform, CI                                                        |
+| [#2](https://github.com/sagarrajkule/aegis-ai-gateway/pull/2)   | Mermaid architecture diagram in the README                                                               |
+| [#3](https://github.com/sagarrajkule/aegis-ai-gateway/pull/3)   | Redis fail-open, public sandbox, outage simulation, demo seeder, benchmark, `DEPLOY.md`                  |
+| [#4](https://github.com/sagarrajkule/aegis-ai-gateway/pull/4)   | Project guide                                                                                            |
+| [#5](https://github.com/sagarrajkule/aegis-ai-gateway/pull/5)   | Budgeted keys fail closed while Redis is down                                                            |
+| [#7](https://github.com/sagarrajkule/aegis-ai-gateway/pull/7)   | Telemetry written straight to Postgres during Redis outages                                              |
+| [#8](https://github.com/sagarrajkule/aegis-ai-gateway/pull/8)   | Budget reservations before provider calls                                                                |
+| [#9](https://github.com/sagarrajkule/aegis-ai-gateway/pull/9)   | Worker throughput benchmark (and a batch-size fix it uncovered)                                          |
+| [#10](https://github.com/sagarrajkule/aegis-ai-gateway/pull/10) | Optional Presidio name/location detection                                                                |
+| [#11](https://github.com/sagarrajkule/aegis-ai-gateway/pull/11) | Local managed-service simulation and `DEPLOY.md` fixes                                                   |
+| [#12](https://github.com/sagarrajkule/aegis-ai-gateway/pull/12) | Coverage tooling, CI floor and new unit/integration tests                                                |
+| [#13](https://github.com/sagarrajkule/aegis-ai-gateway/pull/13) | Docs refresh: test map and undocumented settings                                                         |
+| [#14](https://github.com/sagarrajkule/aegis-ai-gateway/pull/14) | Maintainer notes and slide overview                                                                      |
+| [#15](https://github.com/sagarrajkule/aegis-ai-gateway/pull/15) | Removed the unused `TRUST_PROXY` setting                                                                 |
+| [#16](https://github.com/sagarrajkule/aegis-ai-gateway/pull/16) | Go-live guide                                                                                            |
+| [#17](https://github.com/sagarrajkule/aegis-ai-gateway/pull/17) | `.env.example` made safe for Docker Compose, with a regression test                                      |
+| [#18](https://github.com/sagarrajkule/aegis-ai-gateway/pull/18) | Step-by-step local development guide                                                                     |
+| [#19](https://github.com/sagarrajkule/aegis-ai-gateway/pull/19) | Final scan: dependency security upgrades (zod 4, @hono/node-server 2, Vitest 4, PostCSS) and doc refresh |
 
 ---
 
