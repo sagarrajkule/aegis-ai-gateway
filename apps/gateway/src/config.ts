@@ -74,7 +74,7 @@ const schema = z.object({
   SANDBOX_REQUESTS_PER_HOUR: z.coerce.number().int().positive().default(10),
   SANDBOX_MAX_TOKENS: z.coerce.number().int().positive().default(300),
   SANDBOX_MAX_INPUT_TOKENS: z.coerce.number().int().positive().default(1000),
-  SANDBOX_MODELS: z.string().default("gpt-4o-mini,gemini-2.5-flash,mock-fast,mock-frontier"),
+  SANDBOX_MODELS: z.string().default("gpt-4o-mini,gemini-2.5-flash,claude-3-5-haiku,gpt-4.1-mini,gemini-2.0-flash,mock-fast,mock-frontier"),
   SANDBOX_RPM_LIMIT: z.coerce.number().int().positive().default(60),
   SANDBOX_MONTHLY_BUDGET_USD: z.coerce.number().nonnegative().default(5),
 });

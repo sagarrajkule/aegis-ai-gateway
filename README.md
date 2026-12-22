@@ -190,7 +190,7 @@ Set `SANDBOX_VIRTUAL_KEY` (an `ag-live-`/`ag-test-` key you generate) on both th
 Requests made with a sandbox key are restricted:
 
 - **Per-visitor quota:** `SANDBOX_REQUESTS_PER_HOUR` (default 10) per client IP, counted in Redis. The dashboard forwards the visitor IP from the last `X-Forwarded-For` entry (`SANDBOX_CLIENT_IP_HEADER`). If Redis is down the sandbox returns 503 rather than running without limits.
-- **Small, cheap requests:** `max_tokens` is capped at `SANDBOX_MAX_TOKENS` (300), prompts at `SANDBOX_MAX_INPUT_TOKENS` (1000), and routing is forced to `SANDBOX_MODELS` (`gpt-4o-mini`, `gemini-2.5-flash`, plus the mock models locally) whatever model the client asks for.
+- **Small, cheap requests:** `max_tokens` is capped at `SANDBOX_MAX_TOKENS` (300), prompts at `SANDBOX_MAX_INPUT_TOKENS` (1000), and routing is forced to `SANDBOX_MODELS` (low-cost models from every provider: `gpt-4o-mini`, `gemini-2.5-flash`, `claude-3-5-haiku`, `gpt-4.1-mini`, `gemini-2.0-flash`, plus the mock models locally; the first configured one answers and the next is the failover backup) whatever model the client asks for.
 - **Key-wide caps:** `SANDBOX_RPM_LIMIT` (60 requests/minute) and `SANDBOX_MONTHLY_BUDGET_USD` ($5) apply across all visitors.
 
 The sandbox page has a **Simulate Provider Outage (503)** switch that sends `x-aegis-simulate-outage: true`; the response shows `failover triggered` and the backup model that answered. The operator playground has the same switch for `ag-test-` keys.
