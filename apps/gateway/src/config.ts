@@ -32,7 +32,6 @@ const schema = z.object({
     .int()
     .positive()
     .default(4 * 1024 * 1024),
-  TRUST_PROXY: bool.default("false"),
 
   OPENAI_API_KEY: optionalString,
   OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
