@@ -171,7 +171,7 @@ sequenceDiagram
    - `x-aegis-simulate-outage: true` is only accepted for `ag-test-` and sandbox keys (otherwise 403) and forces a cache bypass so the failover is visible.
    - Sandbox keys: PII mode comes from the key (`block` / `redact-only`) or is `redact-and-restore`; the visitor's IP quota is consumed; `max_tokens` and prompt size are capped.
 5. **Rate limit**: sliding-window RPM and TPM per key (Lua script, see [5.5](#55-rate-limits)). On 429 the response includes `retry-after` and `x-ratelimit-*` headers.
-6. **Budget**: month-to-date spend vs. `monthly_budget_usd`. Over budget returns 402 `budget_exceeded`.
+6. **Budget**: month-to-date spend vs. `monthly_budget_usd`. Over budget returns 402 `budget_exceeded`. If Redis is unreachable, budgeted keys get 503 `budget_unavailable` (budgets fail closed).
 7. **PII redaction**: messages, the `user` field and tool descriptions are redacted into a per-request `PiiVault`. In `block` mode, any detection returns 400 `pii_detected`.
 8. **Routing**: `selectRoute` returns an ordered candidate list (primary first, then failover targets). Sandbox keys use the configured sandbox model list instead. Keys with a budget cannot use un-priced (inferred) models.
 9. **Cache lookup**: exact, then semantic. A hit is served only if the key is allowed to use the model that produced it. Placeholders in the cached (redacted) answer are restored with _this_ request's vault.
@@ -429,17 +429,17 @@ The visitor IP is taken from the **last** entry of `SANDBOX_CLIENT_IP_HEADER` (`
 
 Every Redis call on the request path runs inside `withRedisDeadline` (`REDIS_COMMAND_TIMEOUT_MS`, 200 ms). If Redis is reconnecting, calls fail immediately instead of queuing.
 
-| Failure                  | Behaviour                                                                                                                                                                                                                                     |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Redis down / slow        | Auth from Postgres; rate limits skipped; budget checked against Postgres; cache skipped (`x-aegis-cache: bypass-redis-error`); breakers treated as closed; telemetry dropped with a warning; `/readyz` = `degraded` (HTTP 200); sandbox → 503 |
-| Postgres down            | `/readyz` = 503 `not_ready`; new requests may fail once they need Postgres (key cache misses, budget fallback)                                                                                                                                |
-| Provider 429/5xx/timeout | Failover to the next candidate; breaker counts the failure                                                                                                                                                                                    |
-| All providers failing    | 502 `upstream_unavailable` or 503 `circuit_open`                                                                                                                                                                                              |
-| Client disconnects       | Upstream request is aborted; logged as 499                                                                                                                                                                                                    |
-| Worker down              | Events wait in the Redis stream (capped); processed when it returns                                                                                                                                                                           |
-| Gateway SIGTERM          | Stops accepting connections, finishes in-flight requests (25 s limit), closes Redis/Postgres                                                                                                                                                  |
+| Failure                  | Behaviour                                                                                                                                                                                                                                                                                  |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Redis down / slow        | Auth from Postgres; rate limits skipped; keys with a monthly budget refused (503 `budget_unavailable`), others served; cache skipped (`x-aegis-cache: bypass-redis-error`); breakers treated as closed; telemetry dropped with a warning; `/readyz` = `degraded` (HTTP 200); sandbox → 503 |
+| Postgres down            | `/readyz` = 503 `not_ready`; new requests may fail once they need Postgres (key cache misses, cold budget counters)                                                                                                                                                                        |
+| Provider 429/5xx/timeout | Failover to the next candidate; breaker counts the failure                                                                                                                                                                                                                                 |
+| All providers failing    | 502 `upstream_unavailable` or 503 `circuit_open`                                                                                                                                                                                                                                           |
+| Client disconnects       | Upstream request is aborted; logged as 499                                                                                                                                                                                                                                                 |
+| Worker down              | Events wait in the Redis stream (capped); processed when it returns                                                                                                                                                                                                                        |
+| Gateway SIGTERM          | Stops accepting connections, finishes in-flight requests (25 s limit), closes Redis/Postgres                                                                                                                                                                                               |
 
-Known trade-off: while Redis is down, spend from those requests is not counted toward budgets (telemetry and spend counters live in Redis).
+Budgets fail closed on purpose: spend counters and telemetry live in Redis, so requests served while it is down could not be counted against a cap. Keys without a budget keep working. Telemetry for those requests is dropped.
 
 ---
 
@@ -604,6 +604,7 @@ Production checklist:
 | `x-aegis-cache: bypass-redis-error`                 | Redis unreachable or slower than `REDIS_COMMAND_TIMEOUT_MS`.                                            |
 | `/readyz` returns `degraded`                        | Redis is down; requests still served.                                                                   |
 | 402 `budget_exceeded`                               | Key's monthly budget reached; raise it on the Keys page.                                                |
+| 503 `budget_unavailable`                            | Redis is down and the key has a monthly budget; restore Redis (check `/readyz`).                        |
 | 400 `model_not_priced`                              | Key has a budget but the model isn't in the catalog; add it to the catalog.                             |
 | 400 `pii_detected`                                  | PII mode is `block` (key or default).                                                                   |
 | 403 `simulate_outage_not_allowed`                   | Outage header used with an `ag-live-` key.                                                              |

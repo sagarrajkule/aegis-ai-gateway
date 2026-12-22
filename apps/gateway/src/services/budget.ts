@@ -1,8 +1,22 @@
 import type { Db } from "@aegis/db";
 import { monthToDateSpend } from "@aegis/db";
 import type { Redis } from "ioredis";
+import { GatewayError } from "../errors.js";
 
 const MICRO = 1_000_000;
+
+/**
+ * Budgets are hard caps, so they fail closed: when Redis (where spend is counted) is
+ * unavailable, budgeted keys are refused rather than served with uncounted spend.
+ */
+export const budgetUnavailable = () =>
+  new GatewayError(
+    503,
+    "Budget enforcement is temporarily unavailable for this key. Retry shortly.",
+    "service_unavailable",
+    "budget_unavailable",
+    { "retry-after": "5" },
+  );
 const TTL_SECONDS = 40 * 24 * 3600;
 
 const INCR_IF_EXISTS = `
@@ -43,16 +57,6 @@ export class BudgetGuard {
   ): Promise<{ allowed: boolean; spentUsd: number }> {
     if (budgetUsd == null) return { allowed: true, spentUsd: 0 };
     const spentUsd = await this.spentUsd(keyId);
-    return { allowed: spentUsd < budgetUsd, spentUsd };
-  }
-
-  /** Postgres-only check used when Redis is unavailable. */
-  async checkFromDb(
-    keyId: string,
-    budgetUsd: number | null,
-  ): Promise<{ allowed: boolean; spentUsd: number }> {
-    if (budgetUsd == null) return { allowed: true, spentUsd: 0 };
-    const spentUsd = await monthToDateSpend(this.db, keyId);
     return { allowed: spentUsd < budgetUsd, spentUsd };
   }
 

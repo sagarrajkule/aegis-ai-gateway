@@ -13,6 +13,7 @@ const DEAD_REDIS = "redis://127.0.0.1:6399";
 let deps: Deps;
 let app: ReturnType<typeof createApp>;
 let secret: string;
+let budgeted: string;
 
 beforeAll(async () => {
   const config = loadConfig({
@@ -29,6 +30,10 @@ beforeAll(async () => {
     name: "redis-down",
     tenant: `t-${randomUUID().slice(0, 8)}`,
     rpmLimit: 5,
+  }));
+  ({ secret: budgeted } = await createVirtualKey(deps.db, {
+    name: "redis-down-budgeted",
+    tenant: `t-${randomUUID().slice(0, 8)}`,
     monthlyBudgetUsd: 10,
   }));
 });
@@ -37,10 +42,10 @@ afterAll(async () => {
   await closeDeps(deps);
 });
 
-const chat = (body: Record<string, unknown>) =>
+const chat = (body: Record<string, unknown>, key = secret) =>
   app.request("/v1/chat/completions", {
     method: "POST",
-    headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
     body: JSON.stringify({
       model: "mock-fast",
       messages: [{ role: "user", content: "Email me at dana@example.com" }],
@@ -48,7 +53,7 @@ const chat = (body: Record<string, unknown>) =>
     }),
   });
 
-describe("redis unavailable (fail-open)", () => {
+describe("redis unavailable (fail-open, budgets fail closed)", () => {
   it("still serves completions, with PII restored and the cache bypassed", async () => {
     const t0 = performance.now();
     const res = await chat({});
@@ -67,13 +72,23 @@ describe("redis unavailable (fail-open)", () => {
     expect(text).toContain("data: [DONE]");
   });
 
-  it("still serves embeddings for rate-limited, budgeted keys", async () => {
-    const res = await app.request("/v1/embeddings", {
+  const embed = (key: string) =>
+    app.request("/v1/embeddings", {
       method: "POST",
-      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: JSON.stringify({ model: "mock-embed", input: "hello" }),
     });
-    expect(res.status).toBe(200);
+
+  it("still serves embeddings for rate-limited keys", async () => {
+    expect((await embed(secret)).status).toBe(200);
+  });
+
+  it("refuses budgeted keys (budgets fail closed) instead of serving uncounted spend", async () => {
+    for (const res of [await chat({}, budgeted), await embed(budgeted)]) {
+      expect(res.status).toBe(503);
+      expect(res.headers.get("retry-after")).toBe("5");
+      expect((await res.json()).error.code).toBe("budget_unavailable");
+    }
   });
 
   it("reports degraded readiness without failing it", async () => {

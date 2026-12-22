@@ -13,6 +13,7 @@ import {
 } from "../pipeline/chat.js";
 import { resolveOptions } from "../pipeline/options.js";
 import { extractApiKey } from "../services/auth.js";
+import { budgetUnavailable } from "../services/budget.js";
 import { UpstreamError } from "../providers/types.js";
 import { withRedisDeadline } from "../redis.js";
 import type { AppEnv, Deps } from "../types.js";
@@ -122,8 +123,15 @@ export function v1Routes(deps: Deps) {
         );
       const spend = await guard(() => deps.budget.check(key.id, key.monthlyBudgetUsd)).catch(
         (err) => {
-          degrade("budget", err);
-          return deps.budget.checkFromDb(key.id, key.monthlyBudgetUsd);
+          if (key.monthlyBudgetUsd == null) {
+            degrade("budget", err);
+            return { allowed: true, spentUsd: 0 };
+          }
+          deps.logger.warn(
+            { component: "budget", err: (err as Error).message, requestId: ev.id },
+            "redis unavailable; refusing budgeted key",
+          );
+          throw budgetUnavailable();
         },
       );
       if (!spend.allowed)
