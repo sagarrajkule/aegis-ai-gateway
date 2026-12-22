@@ -411,7 +411,8 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     // 5. Reserve the worst-case cost across the failover candidates against the budget.
     if (key.monthlyBudgetUsd != null) {
       const usage = {
-        prompt_tokens: estimated,
+        // Tool definitions are billed as input too.
+        prompt_tokens: estimated + (body.tools ? estimateTokens(JSON.stringify(body.tools)) : 0),
         completion_tokens:
           body.max_completion_tokens ?? body.max_tokens ?? config.BUDGET_RESERVE_OUTPUT_TOKENS,
       };
@@ -441,6 +442,9 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
 
     // 6. Upstream call with cross-provider failover.
     const upstreamBody: ChatCompletionRequest = { ...body, messages, ...redactedExtras };
+    // Cap uncapped output at what was reserved, so the provider default cannot exceed the hold.
+    if (reservation && body.max_tokens == null && body.max_completion_tokens == null)
+      upstreamBody.max_completion_tokens = config.BUDGET_RESERVE_OUTPUT_TOKENS;
     const clientAbort = new AbortController();
     c.req.raw.signal.addEventListener("abort", () => clientAbort.abort(), { once: true });
     const preUpstreamMs = performance.now() - startedAt;

@@ -47,8 +47,8 @@ const schema = z.object({
 
   UPSTREAM_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
   MAX_FAILOVER_ATTEMPTS: z.coerce.number().int().min(1).max(10).default(3),
-  /** Output tokens assumed when reserving budget for a request without max_tokens. */
-  BUDGET_RESERVE_OUTPUT_TOKENS: z.coerce.number().int().positive().default(1024),
+  /** Output tokens reserved (and enforced as max_completion_tokens) for budgeted requests without max_tokens. */
+  BUDGET_RESERVE_OUTPUT_TOKENS: z.coerce.number().int().positive().default(4096),
 
   DEFAULT_ROUTING_POLICY: z.enum(ROUTING_POLICIES).default("passthrough"),
   DEFAULT_PII_MODE: z.enum(PII_MODES).default("redact-and-restore"),
