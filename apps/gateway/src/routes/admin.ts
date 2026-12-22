@@ -45,7 +45,13 @@ const keyFields = {
   routingPolicy: z.enum(ROUTING_POLICIES).nullable(),
   piiMode: z.enum(PII_MODES).nullable(),
   metadata: z.record(z.string(), z.unknown()),
-  expiresAt: z.string().datetime({ offset: true }).nullable(),
+  // Zod 4 only accepts "+05:30"-style offsets; normalize "+0530" so both forms stay valid.
+  expiresAt: z
+    .preprocess(
+      (v) => (typeof v === "string" ? v.replace(/([+-]\d{2})(\d{2})$/, "$1:$2") : v),
+      z.string().datetime({ offset: true }),
+    )
+    .nullable(),
 };
 const createKeySchema = z
   .object(keyFields)
