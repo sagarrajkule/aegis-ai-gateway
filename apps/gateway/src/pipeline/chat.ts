@@ -273,10 +273,15 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     };
     ev.cache = opts.cacheControl === "default" ? "miss" : "bypass";
     if (opts.cacheControl === "default") {
-      const hit = await cache.lookup(scope, c.req.raw.signal).catch((err: Error) => {
+      const found = await cache.lookup(scope, c.req.raw.signal).catch((err: Error) => {
         logger.warn({ err: err.message }, "cache lookup failed");
         return null;
       });
+      // Keys in a tenant share cache entries, but never receive output from a model they may not use.
+      const hit =
+        found && (!key.allowedModels?.length || key.allowedModels.includes(found.entry.model))
+          ? found
+          : null;
       if (hit) {
         const spec = catalog.resolve(hit.entry.model);
         const usage = hit.entry.completion.usage;
