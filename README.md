@@ -105,7 +105,7 @@ const res = await client.chat.completions.create(
 
 ## Local development
 
-Requirements: Node 22, pnpm 9, Postgres 16, Redis (Redis Stack for semantic caching).
+Requirements: Node 22, pnpm 9, and Docker (for Postgres 16 and Redis Stack). Stop the Compose quick-start stack first (`docker compose down`), because it uses the same ports. No provider keys are needed; with none set, requests go to the built-in mock provider.
 
 ```bash
 pnpm install
