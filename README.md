@@ -146,7 +146,7 @@ Keys are also accepted in `x-api-key` and `api-key` headers.
 
 **Response headers**: `x-aegis-request-id`, `x-aegis-cache` (`hit-exact`, `hit-semantic`, `miss`, `bypass`, `bypass-redis-error`), `x-aegis-cache-similarity`, `x-aegis-provider`, `x-aegis-model`, `x-aegis-routing-policy`, `x-aegis-pii-redacted`, `x-aegis-overhead-ms`, `x-aegis-failovers`, `x-aegis-sandbox-remaining` (sandbox keys), `x-ratelimit-*`, and `retry-after` on 429.
 
-Errors use the OpenAI error shape (`{"error":{"message","type","code"}}`) with codes such as `invalid_api_key`, `rate_limit_exceeded_requests`, `rate_limit_exceeded_tokens`, `budget_exceeded`, `pii_detected`, `model_not_allowed`, `no_available_provider`, and `upstream_unavailable`.
+Errors use the OpenAI error shape (`{"error":{"message","type","code"}}`) with codes such as `invalid_api_key`, `rate_limit_exceeded_requests`, `rate_limit_exceeded_tokens`, `budget_exceeded`, `budget_unavailable`, `pii_detected`, `model_not_allowed`, `no_available_provider`, and `upstream_unavailable`.
 
 ### Admin API (`Authorization: Bearer $ADMIN_API_KEY`)
 
@@ -201,16 +201,16 @@ The sandbox page has a **Simulate Provider Outage (503)** switch that sends `x-a
 
 Redis is on the hot path but is not allowed to take the gateway down. Every Redis call made while serving a request has a `REDIS_COMMAND_TIMEOUT_MS` deadline (200 ms by default), and calls fail immediately while the client is reconnecting. When Redis is unavailable the gateway **fails open**:
 
-| Component        | Behaviour without Redis                                             |
-| ---------------- | ------------------------------------------------------------------- |
-| Key lookup       | Resolved from Postgres (the Redis key cache is skipped)             |
-| Rate limits      | Not enforced for the request                                        |
-| Monthly budgets  | Still enforced, from month-to-date spend in Postgres                |
-| Response cache   | Skipped; the response carries `x-aegis-cache: bypass-redis-error`   |
-| Circuit breakers | Treated as closed; failover across candidates still applies         |
-| Telemetry        | Best-effort; events that cannot be published are dropped and logged |
+| Component        | Behaviour without Redis                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Key lookup       | Resolved from Postgres (the Redis key cache is skipped)                                                                   |
+| Rate limits      | Not enforced for the request                                                                                              |
+| Monthly budgets  | **Fail closed**: keys with a budget get HTTP 503 `budget_unavailable` (`retry-after: 5`); keys without one are unaffected |
+| Response cache   | Skipped; the response carries `x-aegis-cache: bypass-redis-error`                                                         |
+| Circuit breakers | Treated as closed; failover across candidates still applies                                                               |
+| Telemetry        | Best-effort; events that cannot be published are dropped and logged                                                       |
 
-Each degradation is logged as a structured `redis unavailable; failing open` warning, and `/readyz` reports `degraded` (HTTP 200) so load balancers keep routing traffic. Only an unreachable Postgres makes the gateway not ready. The public sandbox is the exception: it fails closed (HTTP 503) because its per-IP limit cannot be enforced.
+Each degradation is logged as a structured `redis unavailable; failing open` warning, and `/readyz` reports `degraded` (HTTP 200) so load balancers keep routing traffic. Only an unreachable Postgres makes the gateway not ready. Two things fail closed instead: keys with a monthly budget, because spend made while Redis is down could not be counted against the cap, and the public sandbox (HTTP 503), because its per-IP limit cannot be enforced.
 
 ## Performance
 

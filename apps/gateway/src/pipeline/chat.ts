@@ -26,6 +26,7 @@ import { z } from "zod";
 import { GatewayError, errors } from "../errors.js";
 import { UpstreamError } from "../providers/types.js";
 import { RedisUnavailableError, withRedisDeadline } from "../redis.js";
+import { budgetUnavailable } from "../services/budget.js";
 import type { CacheScope } from "../services/cache.js";
 import { isSandboxKey, normalizeClientIp } from "../services/sandbox.js";
 import type { AppEnv, Deps } from "../types.js";
@@ -250,8 +251,15 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       );
     }
     const spend = await guard(() => budget.check(key.id, key.monthlyBudgetUsd)).catch((err) => {
-      degrade("budget", err);
-      return budget.checkFromDb(key.id, key.monthlyBudgetUsd);
+      if (key.monthlyBudgetUsd == null) {
+        degrade("budget", err);
+        return { allowed: true, spentUsd: 0 };
+      }
+      logger.warn(
+        { component: "budget", err: (err as Error).message, requestId: ev.id },
+        "redis unavailable; refusing budgeted key",
+      );
+      throw budgetUnavailable();
     });
     if (!spend.allowed) {
       throw new GatewayError(

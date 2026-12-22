@@ -48,7 +48,7 @@ Migrations take a session-level advisory lock, so they must not run through a tr
 2. Copy the TLS URL: `rediss://default:PASSWORD@HOST.upstash.io:6379`.
 3. Keep eviction **off**: rate-limit, budget and stream keys must not be evicted.
 
-The gateway applies a 200 ms deadline to every Redis call on the request path (`REDIS_COMMAND_TIMEOUT_MS`) and fails open if Redis is slow or down (see the README's Resilience section). Keep Redis in the gateway's region so this deadline is comfortable.
+The gateway applies a 200 ms deadline to every Redis call on the request path (`REDIS_COMMAND_TIMEOUT_MS`) and fails open if Redis is slow or down, except for keys with a monthly budget, which get HTTP 503 until Redis is back (see the README's Resilience section). Keep Redis in the gateway's region so this deadline is comfortable.
 
 ## 4. Build and push images
 
