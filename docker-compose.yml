@@ -72,6 +72,7 @@ services:
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-change-me}
       DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-change-me}
       SANDBOX_VIRTUAL_KEY: ${SANDBOX_VIRTUAL_KEY:-ag-test-DevSandboxKey0000000000000000000}
+      SANDBOX_CLIENT_IP_HEADER: ${SANDBOX_CLIENT_IP_HEADER:-x-forwarded-for}
       DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:-dev-session-secret-change-me-0123456789}
       # Local compose serves plain HTTP; production must terminate TLS in front of the dashboard.
       DASHBOARD_INSECURE_COOKIES: "true"
