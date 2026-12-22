@@ -74,6 +74,13 @@ export class Metrics {
     registers: [this.registry],
   });
 
+  readonly telemetryFallback = new client.Counter({
+    name: "aegis_telemetry_fallback_total",
+    help: "Telemetry events that bypassed the Redis stream, by outcome (postgres | dropped)",
+    labelNames: ["outcome"] as const,
+    registers: [this.registry],
+  });
+
   constructor() {
     client.collectDefaultMetrics({ register: this.registry, prefix: "aegis_" });
   }

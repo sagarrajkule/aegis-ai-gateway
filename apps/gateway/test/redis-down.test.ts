@@ -64,6 +64,21 @@ describe("redis unavailable (fail-open, budgets fail closed)", () => {
     expect(performance.now() - t0).toBeLessThan(3000);
   });
 
+  it("writes request logs straight to Postgres", async () => {
+    const res = await chat({});
+    expect(res.status).toBe(200);
+    const id = res.headers.get("x-request-id");
+    let rows: { status: string; key_id: string }[] = [];
+    for (let i = 0; i < 50 && rows.length === 0; i++) {
+      await new Promise((r) => setTimeout(r, 50));
+      ({ rows } = await deps.db.query("SELECT status, key_id FROM request_logs WHERE id = $1", [
+        id,
+      ]));
+    }
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.status).toBe("success");
+  });
+
   it("streams completions", async () => {
     const res = await chat({ stream: true });
     expect(res.status).toBe(200);

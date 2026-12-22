@@ -133,11 +133,15 @@ export async function buildDeps(
       cooldownSeconds: config.CIRCUIT_BREAKER_COOLDOWN_SECONDS,
     }),
     cache,
-    telemetry: new TelemetryPublisher(redis, logger, config.TELEMETRY_STREAM_MAXLEN),
+    telemetry: new TelemetryPublisher(redis, db, logger, metrics, {
+      maxLen: config.TELEMETRY_STREAM_MAXLEN,
+      redisTimeoutMs: config.REDIS_COMMAND_TIMEOUT_MS,
+    }),
     metrics,
   };
 }
 
 export async function closeDeps(deps: Deps): Promise<void> {
+  await deps.telemetry.flush();
   await Promise.allSettled([deps.redis.quit(), deps.db.end()]);
 }
