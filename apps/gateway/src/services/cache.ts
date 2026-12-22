@@ -10,6 +10,8 @@ import type { Redis } from "ioredis";
 import type { Logger } from "../logger.js";
 import type { Embedder } from "./embeddings.js";
 
+const MAX_SEMANTIC_CHARS = 8000;
+
 export interface CachedCompletion {
   completion: ChatCompletion;
   /** Catalog id of the model that produced the response. */
@@ -126,15 +128,20 @@ export class ResponseCache {
     }
   }
 
+  /** Semantic matching only sees text, so requests with other content or oversized prompts use exact caching only. */
   private semanticEligible(scope: CacheScope): boolean {
-    return this.semanticReady && !scope.body.tools?.length;
+    return (
+      this.semanticReady &&
+      !scope.body.tools?.length &&
+      scope.messages.every(
+        (m) => !Array.isArray(m.content) || m.content.every((p) => p.type === "text"),
+      ) &&
+      this.embedText(scope.messages).length <= MAX_SEMANTIC_CHARS
+    );
   }
 
   private embedText(messages: ChatMessage[]): string {
-    return messages
-      .map((m) => `${m.role}: ${messageText(m)}`)
-      .join("\n")
-      .slice(-8000);
+    return messages.map((m) => `${m.role}: ${messageText(m)}`).join("\n");
   }
 
   async lookup(scope: CacheScope, signal: AbortSignal): Promise<CacheLookup | null> {
