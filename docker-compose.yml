@@ -1,0 +1,82 @@
+name: aegis
+
+x-common-env: &common-env
+  DATABASE_URL: postgres://aegis:${POSTGRES_PASSWORD:-aegis}@postgres:5432/aegis
+  REDIS_URL: redis://redis:6379
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aegis}
+      POSTGRES_DB: aegis
+    # Published on loopback only, for host-run services and `pnpm migrate`.
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    # Redis Stack provides the RediSearch vector index used by the semantic cache.
+    image: redis/redis-stack-server:7.4.0-v1
+    environment:
+      REDIS_ARGS: "--appendonly yes --maxmemory 1gb --maxmemory-policy volatile-lru"
+    ports: ["127.0.0.1:6379:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  gateway:
+    build: { context: ., dockerfile: docker/gateway.Dockerfile }
+    image: aegis-gateway:local
+    env_file: [{ path: .env, required: false }]
+    environment:
+      <<: *common-env
+      NODE_ENV: ${NODE_ENV:-development}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-change-me}
+    # Loopback only: the defaults below are well-known development credentials.
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    restart: unless-stopped
+
+  worker:
+    build: { context: ., dockerfile: docker/worker.Dockerfile }
+    image: aegis-worker:local
+    env_file: [{ path: .env, required: false }]
+    environment:
+      <<: *common-env
+      RUN_MIGRATIONS: "false"
+    depends_on:
+      gateway: { condition: service_healthy }
+    restart: unless-stopped
+
+  dashboard:
+    build: { context: ., dockerfile: docker/dashboard.Dockerfile }
+    image: aegis-dashboard:local
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-change-me}
+      DASHBOARD_PASSWORD: ${DASHBOARD_PASSWORD:-change-me}
+      DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:-dev-session-secret-change-me-0123456789}
+      # Local compose serves plain HTTP; production must terminate TLS in front of the dashboard.
+      DASHBOARD_INSECURE_COOKIES: "true"
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      gateway: { condition: service_healthy }
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  redisdata:

@@ -1,0 +1,9 @@
+project_id         = "my-gcp-project"
+region             = "us-central1"
+image_repository   = "us-central1-docker.pkg.dev/my-gcp-project/aegis"
+image_tag          = "0.1.0"
+dashboard_password = "a-long-random-password"
+provider_secrets = {
+  OPENAI_API_KEY = "sk-..."
+  GEMINI_API_KEY = "..."
+}
