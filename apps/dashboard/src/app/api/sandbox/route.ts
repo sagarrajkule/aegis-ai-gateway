@@ -3,6 +3,27 @@ import { gatewayUrl, relayHeaders } from "@/lib/gateway";
 export const dynamic = "force-dynamic";
 
 const MAX_PROMPT_CHARS = 4000;
+const MAX_BODY_BYTES = 32 * 1024;
+
+/** Reads at most `limit` bytes so anonymous callers cannot make the server buffer large bodies. */
+async function readLimited(req: Request, limit: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > limit) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks).toString("utf8");
+}
 
 /**
  * The client IP as seen by the proxy in front of the dashboard. Load balancers and Vercel append
@@ -28,10 +49,15 @@ export async function POST(req: Request) {
       { error: { message: "The public sandbox is not enabled." } },
       { status: 404 },
     );
-  const input = (await req.json().catch(() => null)) as {
-    prompt?: unknown;
-    simulateOutage?: unknown;
-  } | null;
+  const raw = await readLimited(req, MAX_BODY_BYTES);
+  if (raw === null)
+    return Response.json({ error: { message: "Request body too large." } }, { status: 413 });
+  let input: { prompt?: unknown; simulateOutage?: unknown } | null = null;
+  try {
+    input = JSON.parse(raw);
+  } catch {
+    /* rejected below */
+  }
   const prompt = typeof input?.prompt === "string" ? input.prompt.trim() : "";
   if (!prompt || prompt.length > MAX_PROMPT_CHARS)
     return Response.json(
