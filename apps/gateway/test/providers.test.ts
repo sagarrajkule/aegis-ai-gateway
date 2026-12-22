@@ -2,6 +2,8 @@ import type { ChatCompletionChunk, ModelSpec } from "@aegis/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AnthropicAdapter } from "../src/providers/anthropic.js";
 import { GeminiAdapter } from "../src/providers/gemini.js";
+import { OpenAIAdapter } from "../src/providers/openai.js";
+import { UpstreamError } from "../src/providers/types.js";
 
 const model = (id: string, provider: ModelSpec["provider"]): ModelSpec => ({
   id,
@@ -106,5 +108,112 @@ describe("Gemini usage normalization", () => {
     const { text, usage } = await usageOf(await adapter.chatStream({ model: spec, body, signal }));
     expect(text).toBe("Hello");
     expect(usage).toEqual({ prompt_tokens: 8, completion_tokens: 5, total_tokens: 13 });
+  });
+});
+
+describe("OpenAI adapter", () => {
+  const adapter = new OpenAIAdapter("sk-test", "https://openai.test/v1", "org-1");
+  const spec = { ...model("gpt-4o-mini", "openai"), upstreamId: "gpt-4o-mini-2024-07-18" };
+  const lastCall = () => {
+    const [url, init] = vi.mocked(fetch).mock.calls.at(-1)! as [string, RequestInit];
+    return {
+      url,
+      headers: init.headers as Record<string, string>,
+      body: JSON.parse(String(init.body)),
+    };
+  };
+
+  it("sends the upstream model id without stream flags", async () => {
+    respondWith({
+      id: "c1",
+      choices: [],
+      usage: { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 },
+    });
+    const res = await adapter.chat({
+      model: spec,
+      body: { ...body, stream: true, stream_options: { include_usage: true } },
+      signal,
+    });
+    expect(res.id).toBe("c1");
+    const call = lastCall();
+    expect(call.url).toBe("https://openai.test/v1/chat/completions");
+    expect(call.headers).toMatchObject({
+      authorization: "Bearer sk-test",
+      "openai-organization": "org-1",
+    });
+    expect(call.body).toEqual({ model: "gpt-4o-mini-2024-07-18", messages: body.messages });
+    expect(adapter.isConfigured()).toBe(true);
+    expect(new OpenAIAdapter(undefined, "x").isConfigured()).toBe(false);
+  });
+
+  it("streams chunks until [DONE] and asks for usage", async () => {
+    const text =
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "Hi" } }] })}\n\n` +
+      `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 } })}\n\n` +
+      "data: [DONE]\n\n" +
+      `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "ignored" } }] })}\n\n`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(text)),
+    );
+    const out = await usageOf(await adapter.chatStream({ model: spec, body, signal }));
+    expect(out).toEqual({
+      text: "Hi",
+      usage: { prompt_tokens: 3, completion_tokens: 1, total_tokens: 4 },
+    });
+    expect(lastCall().body).toMatchObject({
+      stream: true,
+      stream_options: { include_usage: true },
+    });
+  });
+
+  it("turns an in-stream error event into an UpstreamError", async () => {
+    respondWithSse([{ error: { message: "overloaded" } }]);
+    await expect(usageOf(await adapter.chatStream({ model: spec, body, signal }))).rejects.toThrow(
+      UpstreamError,
+    );
+  });
+
+  it("returns embeddings in input order", async () => {
+    respondWith({
+      data: [
+        { index: 1, embedding: [2] },
+        { index: 0, embedding: [1] },
+      ],
+      usage: { prompt_tokens: 4 },
+    });
+    expect(await adapter.embed("text-embedding-3-small", ["a", "b"], signal)).toEqual({
+      embeddings: [[1], [2]],
+      promptTokens: 4,
+    });
+  });
+
+  it("maps HTTP errors and network failures to UpstreamError", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Response.json({ error: { message: "Rate limit reached" } }, { status: 429 }),
+      ),
+    );
+    const http = await adapter.chat({ model: spec, body, signal }).catch((e: unknown) => e);
+    expect(http).toBeInstanceOf(UpstreamError);
+    expect(http).toMatchObject({ provider: "openai", status: 429 });
+    expect((http as Error).message).toContain("Rate limit reached");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<html>bad gateway</html>", { status: 502 })),
+    );
+    const raw = await adapter.chat({ model: spec, body, signal }).catch((e: unknown) => e);
+    expect((raw as Error).message).toContain("bad gateway");
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        throw Object.assign(new Error("t"), { name: "TimeoutError" });
+      }),
+    );
+    const timeout = await adapter.chat({ model: spec, body, signal }).catch((e: unknown) => e);
+    expect(timeout).toMatchObject({ status: null, message: "openai request failed: timed out" });
   });
 });
