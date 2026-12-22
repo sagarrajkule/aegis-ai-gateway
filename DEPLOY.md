@@ -14,7 +14,7 @@ For a fully private, Terraform-managed deployment (ECS Fargate or Cloud Run insi
 
 > **Semantic cache needs vector search.** Upstash Redis does not support RediSearch (`FT.*`), so on Upstash the gateway logs a warning and uses exact caching only; set `SEMANTIC_CACHE_ENABLED=false` to skip the check. For semantic caching use Redis Stack / Redis Cloud, Amazon MemoryDB, or Memorystore (Redis 7.2).
 >
-> This guide has not been run end to end against Upstash, Neon or Supabase. The gateway uses standard Redis commands (Lua scripts, `MULTI`, streams with consumer groups) and plain Postgres, but check your plan's limits on commands and connections.
+> This guide has been run end to end against local stand-ins for these services (TLS Redis with a password and no modules, SSL-only Postgres 16, and PgBouncer in transaction mode); see [`scripts/managed-sim`](scripts/managed-sim/README.md). It has not been run against the real Upstash, Neon or Supabase, so check your plan's limits on commands and connections.
 
 ## 1. Generate secrets
 
@@ -34,13 +34,16 @@ Keep these in a password manager; every service below reads them from environmen
 2. Copy the **direct** (non-pooled) connection string and make sure it includes `sslmode=require`:
    - Neon: `postgres://USER:PASSWORD@ep-xxx.REGION.aws.neon.tech/neondb?sslmode=require`
    - Supabase: Project settings → Database → Connection string → URI (port `5432`, not the 6543 transaction pooler) and append `?sslmode=require`.
+
+   The Postgres driver treats `sslmode=require` as "verify the certificate". Neon's certificates chain to public roots, so nothing more is needed. Supabase signs its certificates with its own CA: download it (Project settings → Database → SSL configuration) and set `NODE_EXTRA_CA_CERTS=/path/to/supabase-ca.crt` for `pnpm migrate`, the gateway and the worker (for example by mounting it from a secret). Without it, connections fail with `self-signed certificate in certificate chain`.
+
 3. Apply the schema once from your machine:
 
    ```bash
    DATABASE_URL='postgres://…?sslmode=require' pnpm migrate
    ```
 
-Migrations take a session-level advisory lock, so they must not run through a transaction-mode pooler (PgBouncer / Supavisor on 6543). Using the direct URL for all services is simplest; the gateway keeps at most `DATABASE_POOL_MAX` (default 10) connections per instance, so size your plan's connection limit as `instances × DATABASE_POOL_MAX + worker`.
+Migrations take a session-level advisory lock, so they must not run through a transaction-mode pooler (PgBouncer / Supavisor on 6543). Using the direct URL for all services is simplest; the gateway keeps at most `DATABASE_POOL_MAX` (default 10) connections per instance, so size your plan's connection limit as `instances × DATABASE_POOL_MAX + worker`. If you need more gateway instances than direct connections allow, the gateway can use the transaction-mode pooler URL at runtime as long as it has `RUN_MIGRATIONS=false`; run migrations over the direct URL.
 
 ## 3. Redis (Upstash)
 
@@ -166,10 +169,10 @@ The dashboard calls `/admin/*` from the server with `ADMIN_API_KEY`; the key nev
 
 ```bash
 # Create a key (or use the dashboard → Keys)
-curl -s https://GATEWAY_URL/admin/keys -H "Authorization: Bearer $ADMIN_API_KEY" \
-  -H 'content-type: application/json' -d '{"name":"smoke","rpmLimit":60}'
+KEY=$(curl -s https://GATEWAY_URL/admin/keys -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H 'content-type: application/json' -d '{"name":"smoke","rpmLimit":60}' | jq -r .secret)
 
-curl https://GATEWAY_URL/v1/chat/completions -H "Authorization: Bearer ag-live-…" \
+curl https://GATEWAY_URL/v1/chat/completions -H "Authorization: Bearer $KEY" \
   -H 'content-type: application/json' \
   -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"My email is jane@acme.com. Repeat it."}]}' -i
 ```
