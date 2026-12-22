@@ -113,12 +113,13 @@ pnpm migrate
 pnpm dev            # gateway :8080, worker :8081, dashboard :3000
 ```
 
-| Command                                              | Description                                                            |
-| ---------------------------------------------------- | ---------------------------------------------------------------------- |
-| `pnpm test`                                          | Unit and integration tests (integration tests need Postgres and Redis) |
-| `pnpm typecheck` / `pnpm lint` / `pnpm format:check` | Static checks                                                          |
-| `pnpm build`                                         | Build every package                                                    |
-| `pnpm seed`                                          | Load 7 days of demo telemetry into the `demo` tenant (idempotent)      |
+| Command                                              | Description                                                                   |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `pnpm test`                                          | Unit and integration tests (integration tests need Postgres and Redis)        |
+| `pnpm typecheck` / `pnpm lint` / `pnpm format:check` | Static checks                                                                 |
+| `pnpm build`                                         | Build every package                                                           |
+| `pnpm benchmark`                                     | Build the gateway and measure its latency overhead (needs Postgres and Redis) |
+| `pnpm seed`                                          | Load 7 days of demo telemetry into the `demo` tenant (idempotent)             |
 
 ## API
 
@@ -209,6 +210,17 @@ Redis is on the hot path but is not allowed to take the gateway down. Every Redi
 
 Each degradation is logged as a structured `redis unavailable; failing open` warning, and `/readyz` reports `degraded` (HTTP 200) so load balancers keep routing traffic. Only an unreachable Postgres makes the gateway not ready. The public sandbox is the exception: it fails closed (HTTP 503) because its per-IP limit cannot be enforced.
 
+## Performance
+
+Measured with `pnpm benchmark` (see [`scripts/benchmark.ts`](scripts/benchmark.ts)): the built gateway runs as a separate production-mode process against a local OpenAI-compatible mock upstream that answers in well under 1 ms, with Postgres 16 and Redis Stack from `docker compose`. Each scenario sends 1,000 sequential requests after 100 warm-up requests.
+
+| Scenario                   | p50 (ms) | p95 (ms) | p99 (ms) | Gateway overhead p50 / p95 / p99 (ms) |
+| -------------------------- | -------- | -------- | -------- | ------------------------------------- |
+| Cache miss + PII redaction | 4.56     | 10.56    | 18.20    | 1.39 / 3.22 / 8.03                    |
+| Exact Redis cache hit      | 1.23     | 2.03     | 3.61     | — (no upstream call)                  |
+
+p50/p95/p99 are end-to-end client latencies over loopback HTTP. Gateway overhead is the server-reported `x-aegis-overhead-ms` (total time minus upstream time). The miss path includes auth, rate limiting, PII redaction and restoration, the exact and semantic (vector) cache lookups, and telemetry publishing. Hardware: 8 vCPU Intel Xeon VM, Node 22.24. Results vary with hardware and Redis/Postgres latency; run `pnpm benchmark` (`BENCH_REQUESTS`, `BENCH_WARMUP`) in your own environment.
+
 ## Security model
 
 - **PII never persists.** The placeholder-to-value map lives only in the request's memory. Caches, logs and telemetry hold only redacted content or metadata; prompts and completions are never written to Postgres.
@@ -220,6 +232,8 @@ Each degradation is logged as a structured `redis unavailable; failing open` war
 Regex-based detection is high-precision but not perfect (for example, it does not detect personal names). Use `block` mode for workloads that must never send identifiers upstream.
 
 ## Deployment
+
+Step-by-step guides for managed platforms (Cloud Run / App Runner, Vercel, Upstash, Neon / Supabase) are in [DEPLOY.md](DEPLOY.md).
 
 Images for `gateway`, `worker` and `dashboard` are built from `docker/*.Dockerfile`. They are multi-stage builds that run as non-root with `tini` and health checks. Pushing a `v*` tag publishes them to GHCR via `.github/workflows/release.yml`.
 
