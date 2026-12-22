@@ -8,6 +8,7 @@ Read this when you come back to the project after a break. It records what the o
 | [PROJECT_GUIDE.md](PROJECT_GUIDE.md)                              | How everything works: request flow, each component, data model, tests, CI                      |
 | [DEPLOY.md](../DEPLOY.md)                                         | Step-by-step managed-cloud deployment (Cloud Run / App Runner, Vercel, Upstash, Neon/Supabase) |
 | [scripts/managed-sim/README.md](../scripts/managed-sim/README.md) | Local stand-ins for Upstash and Neon/Supabase used to validate `DEPLOY.md`                     |
+| [GO_LIVE.md](GO_LIVE.md)                                          | Launch plan: pending items, accounts, where each config value and secret lives                 |
 | **This file**                                                     | Decisions, verification status, limitations, open items, resume checklist                      |
 | [AegisAI-Gateway-Overview.pptx](AegisAI-Gateway-Overview.pptx)    | 12-slide overview for presenting or a quick refresher                                          |
 
@@ -98,6 +99,8 @@ Read this when you come back to the project after a break. It records what the o
 | [#11](https://github.com/sagarrajkule/aegis-ai-gateway/pull/11) | Local managed-service simulation and `DEPLOY.md` fixes                                  |
 | [#12](https://github.com/sagarrajkule/aegis-ai-gateway/pull/12) | Coverage tooling, CI floor and new unit/integration tests                               |
 | [#13](https://github.com/sagarrajkule/aegis-ai-gateway/pull/13) | Docs refresh: test map and undocumented settings                                        |
+| [#14](https://github.com/sagarrajkule/aegis-ai-gateway/pull/14) | Maintainer notes and slide overview                                                     |
+| [#15](https://github.com/sagarrajkule/aegis-ai-gateway/pull/15) | Removed the unused `TRUST_PROXY` setting                                                |
 
 ---
 
@@ -108,5 +111,6 @@ When a PR changes behaviour, update in the same PR:
 - **New setting:** `config.ts` → `.env.example` (commented default) → PROJECT_GUIDE "Configuration" (and README if it is important).
 - **New test file:** PROJECT_GUIDE "Test map".
 - **New decision or limitation:** sections 2 and 4 of this file.
+- **New account, secret or deployment setting:** GO_LIVE.md sections 3–5.
 - **Behaviour on failure:** README "Resilience" and PROJECT_GUIDE "Resilience" and "Troubleshooting".
 - **Merged PR:** add a row to section 6.
