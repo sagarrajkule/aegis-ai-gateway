@@ -12,6 +12,8 @@ services:
       POSTGRES_USER: aegis
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aegis}
       POSTGRES_DB: aegis
+    # Published on loopback only, for host-run services and `pnpm migrate`.
+    ports: ["127.0.0.1:5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U aegis"]
@@ -25,6 +27,7 @@ services:
     image: redis/redis-stack-server:7.4.0-v1
     environment:
       REDIS_ARGS: "--appendonly yes --maxmemory 1gb --maxmemory-policy volatile-lru"
+    ports: ["127.0.0.1:6379:6379"]
     volumes: [redisdata:/data]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -41,7 +44,8 @@ services:
       <<: *common-env
       NODE_ENV: ${NODE_ENV:-development}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-key-change-me}
-    ports: ["8080:8080"]
+    # Loopback only: the defaults below are well-known development credentials.
+    ports: ["127.0.0.1:8080:8080"]
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -68,7 +72,7 @@ services:
       DASHBOARD_SESSION_SECRET: ${DASHBOARD_SESSION_SECRET:-dev-session-secret-change-me-0123456789}
       # Local compose serves plain HTTP; production must terminate TLS in front of the dashboard.
       DASHBOARD_INSECURE_COOKIES: "true"
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
     depends_on:
       gateway: { condition: service_healthy }
     restart: unless-stopped
