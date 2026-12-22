@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createVirtualKey } from "@aegis/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { createApp } from "../src/app.js";
 import { buildDeps, closeDeps } from "../src/bootstrap.js";
 import { loadConfig } from "../src/config.js";
@@ -135,6 +135,41 @@ describe("chat completions", () => {
     expect(content).toContain("alice@example.org");
     expect(content).not.toMatch(/\[EMAIL_\d+\]/);
     expect(sawUsage).toBe(true);
+  });
+
+  it("never leaks placeholders when the provider splits them across SSE chunks", async () => {
+    const mock = deps.providers.get("mock")!;
+    const pieces = ["Reach me at [EMA", "IL_1] or [PHO", "NE_1", "] today [EMA", "IL_1]"];
+    vi.spyOn(mock, "chatStream").mockImplementationOnce(async ({ model }) =>
+      (async function* () {
+        const base = { id: "c1", object: "chat.completion.chunk" as const, created: 0 };
+        for (const content of pieces)
+          yield {
+            ...base,
+            model: model.id,
+            choices: [{ index: 0, delta: { content }, finish_reason: null }],
+          };
+        yield {
+          ...base,
+          model: model.id,
+          choices: [{ index: 0, delta: {}, finish_reason: "stop" as const }],
+        };
+      })(),
+    );
+    const res = await chat(
+      { stream: true, messages: user("I am bob@example.net, phone +91-9876543210") },
+      { "x-aegis-cache-control": "bypass" },
+    );
+    const deltas: string[] = [];
+    for (const line of (await res.text()).split("\n")) {
+      if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
+      for (const ch of JSON.parse(line.slice(6)).choices)
+        if (ch.delta.content) deltas.push(ch.delta.content);
+    }
+    for (const d of deltas) expect(d).not.toMatch(/\[(EMA|PHO|EMAIL|PHONE)/);
+    expect(deltas.join("")).toBe(
+      "Reach me at bob@example.net or +91-9876543210 today bob@example.net",
+    );
   });
 
   it("routes 'auto' by complexity", async () => {
