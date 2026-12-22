@@ -172,18 +172,19 @@ Errors use the OpenAI error shape (`{"error":{"message","type","code"}}`) with c
 
 All settings are environment variables and are validated at startup. See [`.env.example`](.env.example) for the full list. The most important ones:
 
-| Variable                                                                | Default                                          | Description                                                                      |
-| ----------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------- |
-| `DATABASE_URL`, `REDIS_URL`                                             | —                                                | Postgres 16 and Redis connection strings                                         |
-| `ADMIN_API_KEY`                                                         | —                                                | Required, at least 16 characters                                                 |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`                 | —                                                | Configure at least one in production                                             |
-| `ENABLE_MOCK_PROVIDER`                                                  | on when no provider is configured                | Never enabled in production                                                      |
-| `DEFAULT_ROUTING_POLICY` / `DEFAULT_PII_MODE` / `DEFAULT_CACHE_CONTROL` | `passthrough` / `redact-and-restore` / `default` | Gateway-wide defaults                                                            |
-| `SEMANTIC_CACHE_THRESHOLD`                                              | `0.94`                                           | Minimum cosine similarity for a semantic hit                                     |
-| `SEMANTIC_CACHE_EMBEDDINGS`                                             | `local`                                          | `local` (in-process hashing embedder, no network calls), `openai`, or `gemini`   |
-| `MAX_FAILOVER_ATTEMPTS`                                                 | `3`                                              | Upstream attempts per request                                                    |
-| `CIRCUIT_BREAKER_*`                                                     | 5 failures / 30 s / 30 s cooldown                | Breaker tuning                                                                   |
-| `REDIS_COMMAND_TIMEOUT_MS`                                              | `200`                                            | Deadline for each Redis call on the request path (see [Resilience](#resilience)) |
+| Variable                                                                | Default                                          | Description                                                                       |
+| ----------------------------------------------------------------------- | ------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `REDIS_URL`                                             | —                                                | Postgres 16 and Redis connection strings                                          |
+| `ADMIN_API_KEY`                                                         | —                                                | Required, at least 16 characters                                                  |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`                 | —                                                | Configure at least one in production                                              |
+| `ENABLE_MOCK_PROVIDER`                                                  | on when no provider is configured                | Never enabled in production                                                       |
+| `DEFAULT_ROUTING_POLICY` / `DEFAULT_PII_MODE` / `DEFAULT_CACHE_CONTROL` | `passthrough` / `redact-and-restore` / `default` | Gateway-wide defaults                                                             |
+| `SEMANTIC_CACHE_THRESHOLD`                                              | `0.94`                                           | Minimum cosine similarity for a semantic hit                                      |
+| `SEMANTIC_CACHE_EMBEDDINGS`                                             | `local`                                          | `local` (in-process hashing embedder, no network calls), `openai`, or `gemini`    |
+| `MAX_FAILOVER_ATTEMPTS`                                                 | `3`                                              | Upstream attempts per request                                                     |
+| `BUDGET_RESERVE_OUTPUT_TOKENS`                                          | `1024`                                           | Output tokens reserved against a key's budget when a request sets no `max_tokens` |
+| `CIRCUIT_BREAKER_*`                                                     | 5 failures / 30 s / 30 s cooldown                | Breaker tuning                                                                    |
+| `REDIS_COMMAND_TIMEOUT_MS`                                              | `200`                                            | Deadline for each Redis call on the request path (see [Resilience](#resilience))  |
 
 ## Public sandbox
 

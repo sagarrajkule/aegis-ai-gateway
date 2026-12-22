@@ -154,6 +154,24 @@ export function v1Routes(deps: Deps) {
           "pii_detected",
         );
       }
+      const estimateUsd = (estimated * spec.inputPer1M) / 1_000_000;
+      const held = await guard(() =>
+        deps.budget.reserve(key.id, key.monthlyBudgetUsd, estimateUsd),
+      ).catch((err) => {
+        if (key.monthlyBudgetUsd == null) return { allowed: true, reservation: null };
+        deps.logger.warn(
+          { component: "budget", err: (err as Error).message, requestId: ev.id },
+          "redis unavailable; refusing budgeted key",
+        );
+        throw budgetUnavailable();
+      });
+      if (!held.allowed)
+        throw new GatewayError(
+          402,
+          "Request would exceed this key's monthly budget.",
+          "insufficient_quota",
+          "budget_exceeded",
+        );
       const t0 = performance.now();
       let result;
       try {
@@ -163,6 +181,7 @@ export function v1Routes(deps: Deps) {
         ]);
         result = await adapter.embed(spec.upstreamId, sent, signal);
       } catch (err) {
+        if (held.reservation) deps.budget.settle(held.reservation, 0).catch(() => undefined);
         if (err instanceof UpstreamError) {
           ev.attempts.push({
             provider: spec.provider,
@@ -189,7 +208,8 @@ export function v1Routes(deps: Deps) {
       ev.costUsd = (ev.promptTokens * spec.inputPer1M) / 1_000_000;
       ev.overheadMs = Math.round((performance.now() - startedAt - upstreamMs) * 100) / 100;
       deps.rateLimiter.recordTokens(key.id, ev.promptTokens).catch(() => undefined);
-      deps.budget.record(key.id, ev.costUsd).catch(() => undefined);
+      if (held.reservation) deps.budget.settle(held.reservation, ev.costUsd).catch(() => undefined);
+      else deps.budget.record(key.id, ev.costUsd).catch(() => undefined);
       const response: EmbeddingResponse = {
         object: "list",
         data: result.embeddings.map((embedding, index) => ({
