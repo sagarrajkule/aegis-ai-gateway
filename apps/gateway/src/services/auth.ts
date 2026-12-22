@@ -43,18 +43,22 @@ export class KeyAuthenticator {
     const cached = await this.redis.get(cacheKey(hash)).catch(() => null);
     if (cached !== null) return cached === "" ? null : (JSON.parse(cached) as VirtualKey);
     const key = await findKeyByHash(this.db, hash);
+    // NX: never overwrite a tombstone written by a concurrent revocation.
     await this.redis
       .set(
         cacheKey(hash),
         key ? JSON.stringify(key) : "",
         "EX",
         key ? CACHE_TTL_SECONDS : NEGATIVE_TTL_SECONDS,
+        "NX",
       )
       .catch(() => undefined);
     return key;
   }
 
-  async invalidate(hash: string): Promise<void> {
-    await this.redis.del(cacheKey(hash));
+  /** Revocation leaves a negative tombstone so in-flight lookups cannot re-cache the old key. */
+  async invalidate(hash: string, revoked = false): Promise<void> {
+    if (revoked) await this.redis.set(cacheKey(hash), "", "EX", CACHE_TTL_SECONDS);
+    else await this.redis.del(cacheKey(hash));
   }
 }

@@ -86,9 +86,9 @@ export function adminRoutes(deps: Deps) {
     await next();
   });
 
-  const invalidate = async (id: string) => {
-    const hash = await getKeyHash(db, id);
-    if (hash) await auth.invalidate(hash);
+  const invalidate = async (key: { id: string; status: string }) => {
+    const hash = await getKeyHash(db, key.id);
+    if (hash) await auth.invalidate(hash, key.status !== "active");
   };
 
   app.get("/keys", async (c) => {
@@ -119,14 +119,14 @@ export function adminRoutes(deps: Deps) {
     const patch = parseZod(updateKeySchema, await readJson(c));
     const key = await updateKey(db, c.req.param("id"), patch).catch(() => null);
     if (!key) throw errors.notFound("Key not found.");
-    await invalidate(key.id);
+    await invalidate(key);
     return c.json(key);
   });
 
   app.delete("/keys/:id", async (c) => {
     const key = await revokeKey(db, c.req.param("id")).catch(() => null);
     if (!key) throw errors.notFound("Key not found.");
-    await invalidate(key.id);
+    await invalidate(key);
     return c.json(key);
   });
 
