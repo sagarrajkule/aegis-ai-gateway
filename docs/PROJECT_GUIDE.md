@@ -539,6 +539,7 @@ curl -s localhost:8080/admin/pii/preview -H "Authorization: Bearer $ADMIN_API_KE
 | Command                 | What it runs                                                                               |
 | ----------------------- | ------------------------------------------------------------------------------------------ |
 | `pnpm test`             | Vitest unit + integration tests (integration needs Postgres and Redis running)             |
+| `pnpm test:coverage`    | Same tests with a coverage report (`coverage/`); fails under the CI floor                  |
 | `pnpm typecheck`        | `tsc` across packages                                                                      |
 | `pnpm lint`             | ESLint                                                                                     |
 | `pnpm format:check`     | Prettier                                                                                   |

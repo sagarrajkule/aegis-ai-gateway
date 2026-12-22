@@ -118,6 +118,7 @@ pnpm dev            # gateway :8080, worker :8081, dashboard :3000
 | Command                                              | Description                                                                   |
 | ---------------------------------------------------- | ----------------------------------------------------------------------------- |
 | `pnpm test`                                          | Unit and integration tests (integration tests need Postgres and Redis)        |
+| `pnpm test:coverage`                                 | Same tests with a coverage report (`coverage/`); fails under the CI floor     |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` | Static checks                                                                 |
 | `pnpm build`                                         | Build every package                                                           |
 | `pnpm benchmark`                                     | Build the gateway and measure its latency overhead (needs Postgres and Redis) |
