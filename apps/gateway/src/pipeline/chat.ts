@@ -300,8 +300,12 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
         return null;
       });
       // Keys in a tenant share cache entries, but never receive output from a model they may not use.
+      const cachedSpec = found ? catalog.resolve(found.entry.model) : undefined;
       const hit =
-        found && (!key.allowedModels?.length || key.allowedModels.includes(found.entry.model))
+        found &&
+        (!key.allowedModels?.length ||
+          key.allowedModels.includes(found.entry.model) ||
+          (cachedSpec != null && key.allowedModels.includes(cachedSpec.upstreamId)))
           ? found
           : null;
       if (hit) {
