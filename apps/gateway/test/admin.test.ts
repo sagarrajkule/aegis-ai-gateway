@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { insertRequestLogs } from "@aegis/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { buildDeps, closeDeps } from "../src/bootstrap.js";
@@ -108,29 +109,45 @@ describe("admin API", () => {
   });
 
   it("serves stats and paginated logs", async () => {
-    const { secret, key } = await (
+    const { key } = await (
       await admin("/keys", { method: "POST", body: { name: "stats", tenant } })
     ).json();
-    for (let i = 0; i < 3; i++)
-      await app.request("/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${secret}`,
-          "content-type": "application/json",
-          "x-aegis-cache-control": "bypass",
-        },
-        body: JSON.stringify({
-          model: "mock-fast",
-          messages: [{ role: "user", content: `hi ${i}` }],
-        }),
-      });
-    await deps.telemetry.flush();
-    const deadline = Date.now() + 8_000;
-    let overview = { requests: 0 };
-    while (overview.requests < 3 && Date.now() < deadline) {
-      overview = await (await admin(`/stats/overview?range=1h&key_id=${key.id}`)).json();
-      if (overview.requests < 3) await new Promise((r) => setTimeout(r, 100));
-    }
+    // Seed logs directly: the Redis -> Postgres worker is not running under test.
+    const now = Date.now();
+    await insertRequestLogs(
+      deps.db,
+      [0, 1, 2].map((i) => ({
+        id: randomUUID(),
+        ts: new Date(now - i * 1000).toISOString(),
+        keyId: key.id,
+        tenant,
+        endpoint: "chat.completions" as const,
+        requestedModel: "mock-fast",
+        routedModel: "mock-fast",
+        provider: "mock" as const,
+        routingPolicy: null,
+        complexity: null,
+        stream: false,
+        status: "success" as const,
+        httpStatus: 200,
+        errorCode: null,
+        cache: "miss" as const,
+        latencyMs: 10,
+        upstreamLatencyMs: 5,
+        ttfbMs: null,
+        overheadMs: 1,
+        promptTokens: 3,
+        completionTokens: 2,
+        costUsd: 0,
+        costSavedUsd: 0,
+        piiMode: "off" as const,
+        piiCount: 0,
+        piiTypes: {},
+        failovers: 0,
+        attempts: [],
+      })),
+    );
+    const overview = await (await admin(`/stats/overview?range=1h&key_id=${key.id}`)).json();
     expect(overview.requests).toBe(3);
     expect(
       (await (await admin(`/stats/timeseries?key_id=${key.id}`)).json()).data.length,
