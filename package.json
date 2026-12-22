@@ -17,7 +17,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "migrate": "pnpm --filter @aegis/db migrate"
+    "migrate": "pnpm --filter @aegis/db migrate",
+    "seed": "pnpm --filter @aegis/db seed"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

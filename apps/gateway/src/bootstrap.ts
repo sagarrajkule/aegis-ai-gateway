@@ -1,5 +1,13 @@
 import { ModelCatalog } from "@aegis/core";
-import { createPool, createVirtualKey, findKeyByHash, hashVirtualKey, migrate } from "@aegis/db";
+import {
+  createPool,
+  createVirtualKey,
+  findKeyByHash,
+  hashVirtualKey,
+  isRequestLogEmpty,
+  migrate,
+  seedDemoData,
+} from "@aegis/db";
 import type { Config } from "./config.js";
 import type { Logger } from "./logger.js";
 import { ProviderRegistry } from "./providers/registry.js";
@@ -27,6 +35,10 @@ export async function buildDeps(
   if (config.RUN_MIGRATIONS) {
     const applied = await migrate(db);
     if (applied.length) logger.info({ applied }, "database migrations applied");
+  }
+  if (config.SEED_DEMO_DATA && (await isRequestLogEmpty(db))) {
+    const seeded = await seedDemoData(db);
+    if (seeded.seeded) logger.info(seeded, "demo data seeded");
   }
   const redis = createRedis(config.REDIS_URL, logger, "aegis-gateway");
   const providers = ProviderRegistry.fromConfig(config);

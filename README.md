@@ -79,6 +79,8 @@ docker compose up -d --build
 - Gateway: http://localhost:8080 (OpenAI base URL `http://localhost:8080/v1`)
 - Dashboard: http://localhost:3000 (password: `DASHBOARD_PASSWORD`, default `change-me`)
 - A development key `ag-test-DevBootstrapKey00000000000000000` is created from `BOOTSTRAP_VIRTUAL_KEY`.
+- The public sandbox is at http://localhost:3000/sandbox (no login; see [Public sandbox](#public-sandbox)).
+- To explore the dashboard with a week of realistic traffic, start with `SEED_DEMO_DATA=true docker compose up -d --build`. The gateway seeds 7 days of demo telemetry (tenant `demo`: keys, exact and semantic cache hits, PII redactions, failovers, errors) on boot when `request_logs` is empty. On an existing database run `pnpm seed`; both are idempotent.
 
 ```bash
 curl http://localhost:8080/v1/chat/completions \
@@ -116,6 +118,7 @@ pnpm dev            # gateway :8080, worker :8081, dashboard :3000
 | `pnpm test`                                          | Unit and integration tests (integration tests need Postgres and Redis) |
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` | Static checks                                                          |
 | `pnpm build`                                         | Build every package                                                    |
+| `pnpm seed`                                          | Load 7 days of demo telemetry into the `demo` tenant (idempotent)      |
 
 ## API
 
@@ -187,7 +190,7 @@ Requests made with a sandbox key are restricted:
 
 - **Per-visitor quota:** `SANDBOX_REQUESTS_PER_HOUR` (default 10) per client IP, counted in Redis. The dashboard forwards the visitor IP from the last `X-Forwarded-For` entry (`SANDBOX_CLIENT_IP_HEADER`). If Redis is down the sandbox returns 503 rather than running without limits.
 - **Small, cheap requests:** `max_tokens` is capped at `SANDBOX_MAX_TOKENS` (300), prompts at `SANDBOX_MAX_INPUT_TOKENS` (1000), and routing is forced to `SANDBOX_MODELS` (`gpt-4o-mini`, `gemini-2.5-flash`, plus the mock models locally) whatever model the client asks for.
-- **Key-wide caps:** `SANDBOX_RPM_LIMIT` (60 requests/minute) and `SANDBOX_MONTHLY_BUDGET_USD` (\$5) apply across all visitors.
+- **Key-wide caps:** `SANDBOX_RPM_LIMIT` (60 requests/minute) and `SANDBOX_MONTHLY_BUDGET_USD` ($5) apply across all visitors.
 
 The sandbox page has a **Simulate Provider Outage (503)** switch that sends `x-aegis-simulate-outage: true`; the response shows `failover triggered` and the backup model that answered. The operator playground has the same switch for `ag-test-` keys.
 

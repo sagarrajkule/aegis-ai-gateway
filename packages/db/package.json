@@ -10,6 +10,7 @@
   },
   "scripts": {
     "migrate": "tsx --env-file-if-exists=../../.env src/cli.ts",
+    "seed": "tsx --env-file-if-exists=../../.env src/seed-cli.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
