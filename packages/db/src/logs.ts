@@ -67,6 +67,14 @@ function toRow(e: TelemetryEvent): unknown[] {
 
 /** Idempotent multi-row insert (stream redeliveries are ignored via ON CONFLICT). */
 export async function insertRequestLogs(db: Db, events: TelemetryEvent[]): Promise<number> {
+  // Postgres allows at most 65,535 bind parameters per statement.
+  const maxRows = Math.floor(65_535 / COLUMNS.length);
+  if (events.length > maxRows) {
+    let inserted = 0;
+    for (let i = 0; i < events.length; i += maxRows)
+      inserted += await insertRequestLogs(db, events.slice(i, i + maxRows));
+    return inserted;
+  }
   if (events.length === 0) return 0;
   const values: unknown[] = [];
   const tuples: string[] = [];
