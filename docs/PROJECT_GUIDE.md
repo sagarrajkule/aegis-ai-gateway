@@ -1,6 +1,6 @@
 # AegisAI Gateway — Project Guide
 
-This guide explains how the project works, end to end: what each part does, how a request flows through the gateway, where data lives, how to run and test it, and how to deploy it. For a quick reference of endpoints and settings, see [README.md](../README.md); for managed-cloud deployment, see [DEPLOY.md](../DEPLOY.md).
+This guide explains how the project works, end to end: what each part does, how a request flows through the gateway, where data lives, how to run and test it, and how to deploy it. For a quick reference of endpoints and settings, see [README.md](../README.md); for managed-cloud deployment, see [DEPLOY.md](../DEPLOY.md). For design decisions, verification status, known limitations and open items, see [MAINTAINER_NOTES.md](MAINTAINER_NOTES.md).
 
 ## Contents
 

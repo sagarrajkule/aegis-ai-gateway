@@ -4,7 +4,7 @@ High-performance, cloud-native AI gateway and control plane. It is a drop-in **O
 
 Applications that call LLM providers directly leak sensitive data to third parties, pay repeatedly for the same prompts, and fail when a provider returns 429/503. AegisAI sits between your apps and the providers and handles all three, with a TypeScript-only runtime.
 
-New to the codebase? Start with the [project guide](docs/PROJECT_GUIDE.md): architecture, the life of a request, every app and package, configuration, testing and deployment.
+New to the codebase? Start with the [project guide](docs/PROJECT_GUIDE.md): architecture, the life of a request, every app and package, configuration, testing and deployment. Coming back after a break? [Maintainer notes](docs/MAINTAINER_NOTES.md) cover design decisions, what has been verified, known limitations and open items; there is also a [slide overview](docs/AegisAI-Gateway-Overview.pptx).
 
 ## Features
 
