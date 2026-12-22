@@ -485,6 +485,8 @@ The mock provider turns on automatically only when no real provider key is set a
 
 ## 13. Running locally
 
+For a copy-paste setup from a clean machine, including prerequisites, the edit/test workflow and troubleshooting, follow [LOCAL_DEVELOPMENT.md](LOCAL_DEVELOPMENT.md).
+
 ### Option A — everything in Docker
 
 ```bash
@@ -503,7 +505,7 @@ docker compose up -d --build              # or: SEED_DEMO_DATA=true docker compo
 
 ```bash
 pnpm install
-docker compose up -d postgres redis
+docker compose up -d --wait postgres redis
 cp .env.example .env
 pnpm migrate
 pnpm dev            # gateway :8080, worker :8081, dashboard :3000
