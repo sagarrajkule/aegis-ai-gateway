@@ -1,7 +1,12 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+
+// Share the monorepo's root .env in local development; real env vars take precedence.
+const rootEnv = path.join(root, ".env");
+if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 /** @type {import('next').NextConfig} */
 export default {
