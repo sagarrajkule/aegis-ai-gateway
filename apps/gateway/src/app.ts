@@ -10,15 +10,14 @@ import { v1Routes } from "./routes/v1.js";
 import type { AppEnv, Deps } from "./types.js";
 
 // Request ids double as telemetry primary keys, so only well-formed UUIDs are accepted from clients.
-const REQUEST_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function createApp(deps: Deps) {
   const { config, logger } = deps;
   const app = new Hono<AppEnv>();
 
   app.use("*", async (c, next) => {
-    const incoming = c.req.header("x-request-id");
-    const id = incoming && REQUEST_ID.test(incoming) ? incoming : randomUUID();
+    // Always server-generated: the id is the telemetry primary key and must be unique.
+    const id = randomUUID();
     c.set("requestId", id);
     c.set("startedAt", Date.now());
     const t0 = performance.now();
