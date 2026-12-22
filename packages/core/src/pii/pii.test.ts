@@ -117,6 +117,37 @@ describe("PiiVault", () => {
   });
 });
 
+describe("custom tool calls", () => {
+  it("redacts and restores custom.input and tolerates calls without function", () => {
+    const vault = new PiiVault();
+    const call = { id: "c1", type: "custom", custom: { name: "t", input: "mail a@b.co" } };
+    const [m] = redactMessages(
+      [{ role: "assistant", content: null, tool_calls: [call] } as unknown as ChatMessage],
+      vault,
+    );
+    const input = (m!.tool_calls![0] as unknown as typeof call).custom.input;
+    expect(input).not.toContain("a@b.co");
+    const restored = restoreCompletion(
+      {
+        id: "x",
+        object: "chat.completion",
+        created: 0,
+        model: "m",
+        choices: [
+          {
+            index: 0,
+            finish_reason: "tool_calls",
+            message: { role: "assistant", content: null, tool_calls: m!.tool_calls },
+          },
+        ],
+      },
+      vault,
+    );
+    const out = restored.choices[0]!.message.tool_calls![0] as unknown as typeof call;
+    expect(out.custom.input).toBe("mail a@b.co");
+  });
+});
+
 describe("StreamRehydrator", () => {
   it("restores placeholders split across arbitrary chunk boundaries", () => {
     const vault = new PiiVault();

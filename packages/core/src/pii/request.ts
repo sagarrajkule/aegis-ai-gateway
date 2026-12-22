@@ -5,10 +5,15 @@ function mapToolCalls(
   calls: ToolCall[] | undefined,
   fn: (s: string) => string,
 ): ToolCall[] | undefined {
-  return calls?.map((c) => ({
-    ...c,
-    function: { ...c.function, arguments: fn(c.function.arguments) },
-  }));
+  return calls?.map((c) => {
+    // Non-function calls (e.g. OpenAI custom tools) carry free text in `custom.input`.
+    const call = c as ToolCall & { custom?: { input?: unknown } };
+    if (typeof call.function?.arguments === "string")
+      return { ...c, function: { ...c.function, arguments: fn(c.function.arguments) } };
+    if (typeof call.custom?.input === "string")
+      return { ...call, custom: { ...call.custom, input: fn(call.custom.input) } };
+    return c;
+  });
 }
 
 /** Returns a deep-copied message list with all text content passed through the vault. */
