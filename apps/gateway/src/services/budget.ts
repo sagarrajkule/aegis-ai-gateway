@@ -50,6 +50,6 @@ export class BudgetGuard {
     if (costUsd <= 0) return;
     await (
       this.redis as unknown as { aegisIncrIfExists(k: string, v: number): Promise<unknown> }
-    ).aegisIncrIfExists(this.key(keyId), Math.round(costUsd * MICRO));
+    ).aegisIncrIfExists(this.key(keyId), Math.ceil(costUsd * MICRO));
   }
 }
