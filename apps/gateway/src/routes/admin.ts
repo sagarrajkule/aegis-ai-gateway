@@ -1,12 +1,5 @@
 import { timingSafeEqual, createHash } from "node:crypto";
-import {
-  CACHE_CONTROLS,
-  PII_MODES,
-  PII_TYPES,
-  ROUTING_POLICIES,
-  PiiVault,
-  detectPii,
-} from "@aegis/core";
+import { CACHE_CONTROLS, PII_MODES, PII_TYPES, ROUTING_POLICIES, PiiVault } from "@aegis/core";
 import type { ProviderId } from "@aegis/core";
 import {
   STAT_RANGES,
@@ -27,6 +20,7 @@ import type { StatRange } from "@aegis/db";
 import { Hono } from "hono";
 import { z } from "zod";
 import { errors } from "../errors.js";
+import { addModelDetectedPii } from "../services/ner.js";
 import { parseZod, readJson } from "../pipeline/chat.js";
 import type { AppEnv, Deps } from "../types.js";
 
@@ -186,12 +180,13 @@ export function adminRoutes(deps: Deps) {
   app.post("/pii/preview", async (c) => {
     const { text } = parseZod(z.object({ text: z.string().max(100_000) }), await readJson(c));
     const vault = new PiiVault(config.piiEntityTypes);
-    const redacted = vault.redact(text);
-    const entities = detectPii(text, config.piiEntityTypes).map((e) => ({
+    await addModelDetectedPii(deps, vault, [text], { requestId: c.get("requestId") });
+    const entities = vault.detect(text).map((e) => ({
       type: e.type,
       start: e.start,
       end: e.end,
     }));
+    const redacted = vault.redact(text);
     return c.json({ redacted, entities, counts: vault.stats });
   });
 
