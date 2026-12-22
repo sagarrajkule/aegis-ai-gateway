@@ -220,8 +220,8 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     if (simulateOutage) opts.cacheControl = "bypass";
     const sandboxHeaders: Record<string, string> = {};
     if (sandbox) {
-      // The sandbox promises visitors redaction, whatever the gateway default is.
-      opts.piiMode = "redact-and-restore";
+      // The sandbox promises visitors redaction; stricter key policies (block, redact-only) still apply.
+      if (opts.piiMode === "off") opts.piiMode = "redact-and-restore";
       ev.piiMode = opts.piiMode;
       // Sandbox keys are only held by the dashboard server, which forwards the visitor's IP.
       const ip = normalizeClientIp(c.req.header("x-aegis-client-ip") ?? remoteAddress(c));
