@@ -62,62 +62,80 @@ async function main() {
   const db = createPool(DATABASE_URL, { max: CONSUMERS + 2, applicationName: "aegis-bench" });
   await migrate(db);
   const producer = new Redis(REDIS_URL);
-  const logger = pino({ level: "warn" });
-
-  const t0 = performance.now();
-  for (let i = 0; i < EVENTS; i += 1000) {
-    const p = producer.pipeline();
-    for (let j = i; j < Math.min(i + 1000, EVENTS); j++)
-      p.xadd(stream, "*", "e", JSON.stringify(event(j)));
-    await p.exec();
-  }
-  const produceS = (performance.now() - t0) / 1000;
-
   const conns = Array.from({ length: CONSUMERS }, () => new Redis(REDIS_URL));
-  const consumers = conns.map(
-    (r, i) =>
-      new TelemetryConsumer(r, db, logger, {
-        group: "bench",
-        consumer: `bench-${i}`,
-        batchSize: BATCH,
-        blockMs: 100,
-        claimIdleMs: 60_000,
-        stream,
-      }),
-  );
-  await consumers[0]!.ensureGroup();
-  const t1 = performance.now();
-  const loops = consumers.map((c) => c.run());
-  const processed = () => consumers.reduce((n, c) => n + c.stats.processed, 0);
-  while (processed() < EVENTS) await new Promise((r) => setTimeout(r, 20));
-  const consumeS = (performance.now() - t1) / 1000;
-  for (const c of consumers) c.stop();
-  await Promise.allSettled(loops);
+  const logger = pino({ level: "warn" });
+  const cleanup = async () => {
+    await db.query("DELETE FROM request_logs WHERE tenant = $1", [tenant]);
+    await producer.del(stream);
+  };
+  const onSigint = () => {
+    console.error("\ninterrupted; removing benchmark rows");
+    void cleanup().finally(() => process.exit(130));
+  };
+  process.once("SIGINT", onSigint);
 
-  const { rows } = await db.query<{ n: string }>(
-    "SELECT count(*) AS n FROM request_logs WHERE tenant = $1",
-    [tenant],
-  );
-  await db.query("DELETE FROM request_logs WHERE tenant = $1", [tenant]);
-  await producer.del(stream);
+  try {
+    const t0 = performance.now();
+    for (let i = 0; i < EVENTS; i += 1000) {
+      const p = producer.pipeline();
+      for (let j = i; j < Math.min(i + 1000, EVENTS); j++)
+        p.xadd(stream, "*", "e", JSON.stringify(event(j)));
+      const failed = (await p.exec())?.find(([err]) => err);
+      if (failed) throw new Error(`prefill XADD failed: ${failed[0]!.message}`);
+    }
+    const produceS = (performance.now() - t0) / 1000;
 
-  const cpu = os.cpus()[0]?.model ?? "unknown CPU";
-  console.log(
-    `\nTelemetry worker throughput (${os.cpus().length} vCPU ${cpu}, Node ${process.version})`,
-  );
-  console.log(
-    `events: ${EVENTS}, consumers: ${CONSUMERS}, batch size: ${BATCH}, rows written: ${rows[0]?.n}`,
-  );
-  console.log(`| Stage | Time | Throughput |\n|---|---|---|`);
-  console.log(
-    `| Gateway-side XADD (pipelined) | ${produceS.toFixed(2)} s | ${Math.round(EVENTS / produceS).toLocaleString("en-US")} events/s |`,
-  );
-  console.log(
-    `| Worker drain to Postgres | ${consumeS.toFixed(2)} s | ${Math.round(EVENTS / consumeS).toLocaleString("en-US")} events/s |`,
-  );
+    const consumers = conns.map(
+      (r, i) =>
+        new TelemetryConsumer(r, db, logger, {
+          group: "bench",
+          consumer: `bench-${i}`,
+          batchSize: BATCH,
+          blockMs: 100,
+          claimIdleMs: 60_000,
+          stream,
+        }),
+    );
+    await consumers[0]!.ensureGroup();
+    const t1 = performance.now();
+    const loops = consumers.map((c) => c.run());
+    const count = (f: (c: TelemetryConsumer) => number) => consumers.reduce((n, c) => n + f(c), 0);
+    try {
+      while (count((c) => c.stats.processed) < EVENTS) {
+        if (count((c) => c.stats.failedBatches) > 0)
+          throw new Error("a telemetry batch failed to persist; see the worker log above");
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    } finally {
+      for (const c of consumers) c.stop();
+      await Promise.allSettled(loops);
+    }
+    const consumeS = (performance.now() - t1) / 1000;
 
-  await Promise.all([producer.quit(), ...conns.map((c) => c.quit())]);
-  await db.end();
+    const { rows } = await db.query<{ n: string }>(
+      "SELECT count(*) AS n FROM request_logs WHERE tenant = $1",
+      [tenant],
+    );
+    const cpu = os.cpus()[0]?.model ?? "unknown CPU";
+    console.log(
+      `\nTelemetry worker throughput (${os.cpus().length} vCPU ${cpu}, Node ${process.version})`,
+    );
+    console.log(
+      `events: ${EVENTS}, consumers: ${CONSUMERS}, batch size: ${BATCH}, rows written: ${rows[0]?.n}`,
+    );
+    console.log(`| Stage | Time | Throughput |\n|---|---|---|`);
+    console.log(
+      `| Gateway-side XADD (pipelined) | ${produceS.toFixed(2)} s | ${Math.round(EVENTS / produceS).toLocaleString("en-US")} events/s |`,
+    );
+    console.log(
+      `| Worker drain to Postgres | ${consumeS.toFixed(2)} s | ${Math.round(EVENTS / consumeS).toLocaleString("en-US")} events/s |`,
+    );
+  } finally {
+    process.off("SIGINT", onSigint);
+    await cleanup();
+    await Promise.all([producer.quit(), ...conns.map((c) => c.quit())]);
+    await db.end();
+  }
 }
 
 main().catch((err) => {
