@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "migrate": "tsx src/cli.ts",
+    "migrate": "tsx --env-file-if-exists=../../.env src/cli.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
