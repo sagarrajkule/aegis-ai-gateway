@@ -466,6 +466,8 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     const upstreamBody: ChatCompletionRequest = { ...body, messages, ...redactedExtras };
     const clientAbort = new AbortController();
     c.req.raw.signal.addEventListener("abort", () => clientAbort.abort(), { once: true });
+    // The client may already have gone while PII detection, cache or budget checks ran.
+    if (c.req.raw.signal.aborted) clientAbort.abort();
     const preUpstreamMs = performance.now() - startedAt;
     let upstreamMs = 0;
     let lastError: UpstreamError | null = null;
