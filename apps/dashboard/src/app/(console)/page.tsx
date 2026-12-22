@@ -186,8 +186,22 @@ export default function OverviewPage() {
               <YAxis {...axis} />
               <Tooltip {...tooltip} />
               <Legend />
-              <Line type="monotone" dataKey="latencyP50" stroke="#2dd4bf" dot={false} name="p50" />
-              <Line type="monotone" dataKey="latencyP95" stroke="#fbbf24" dot={false} name="p95" />
+              <Line
+                type="monotone"
+                dataKey="latencyP50"
+                stroke="#2dd4bf"
+                dot={{ r: 2 }}
+                connectNulls
+                name="p50"
+              />
+              <Line
+                type="monotone"
+                dataKey="latencyP95"
+                stroke="#fbbf24"
+                dot={{ r: 2 }}
+                connectNulls
+                name="p95"
+              />
             </LineChart>
           </ResponsiveContainer>
         </div>
