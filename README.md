@@ -20,22 +20,42 @@ Providers: OpenAI, Anthropic, Google Gemini, plus an offline `mock` provider for
 
 ## Architecture
 
-```text
-                 Client apps (OpenAI SDK / REST)          Dashboard (Next.js :3000)
-                              │                                     │ server-side admin proxy
-                              ▼                                     ▼
-┌──────────────────────────────────────────────────────────────────────────────────────┐
-│                         Gateway (Hono / Node.js :8080)                                │
-│  auth + rate limit ─► budget ─► PII redaction ─► cache lookup ─► router + breakers   │
-│        │                 │            (RAM vault)    │   exact/vector      │         │
-│        ▼                 ▼                           ▼                     ▼         │
-│   Redis counters   Redis spend              Redis / Redis Stack    OpenAI · Anthropic │
-│                                                                    Gemini · mock     │
-│  ◄─ PII restore (JSON + SSE) ◄─ response ◄────────────────────────────────┘         │
-└──────────────────────┬───────────────────────────────────────────────────────────────┘
-                       │ XADD aegis:telemetry (fire-and-forget)
-                       ▼
-            Worker (:8081) ── XREADGROUP / XAUTOCLAIM ──► Postgres 16 (keys, request_logs)
+```mermaid
+flowchart TB
+    client["Client apps<br/>(OpenAI SDK / REST)"]
+    dash["Dashboard<br/>(Next.js :3000)"]
+
+    subgraph gw["Gateway (Hono / Node.js :8080)"]
+        direction LR
+        auth["Auth + rate limit"] --> budget["Budget check"] --> redact["PII redaction<br/>(RAM vault)"] --> cache["Cache lookup<br/>(exact → vector)"] --> router["Router +<br/>circuit breakers"]
+        restore["PII restore<br/>(JSON + SSE)"]
+        admin["Admin API<br/>/admin/*"]
+    end
+
+    subgraph redis["Redis / Redis Stack"]
+        direction LR
+        counters[("Rate-limit counters")]
+        spend[("Budget spend")]
+        vec[("Exact + vector cache")]
+        stream[("aegis:telemetry stream")]
+    end
+
+    providers["OpenAI · Anthropic<br/>Gemini · mock"]
+    worker["Worker (:8081)"]
+    pg[("Postgres 16<br/>keys, request_logs")]
+
+    client -- "/v1/*" --> auth
+    restore -- "response" --> client
+    dash -- "server-side admin proxy" --> admin
+    auth -.-> counters
+    budget -.-> spend
+    cache -.-> vec
+    router --> providers
+    providers -- "response" --> restore
+    restore -. "XADD (fire-and-forget)" .-> stream
+    stream -- "XREADGROUP / XAUTOCLAIM" --> worker
+    worker --> pg
+    admin -.-> pg
 ```
 
 | Path                            | Description                                                                     |
