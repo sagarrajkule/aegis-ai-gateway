@@ -1,0 +1,119 @@
+# Local stand-ins for the managed services in DEPLOY.md.
+name: aegis-sim
+x-secrets: &secrets
+  ADMIN_API_KEY: sim-admin-0123456789abcdef0123456789abcdef
+  NODE_EXTRA_CA_CERTS: /certs/ca.crt
+services:
+  # "Upstash": Redis 7 over TLS with a password, no modules (no FT.*), no eviction.
+  upstash:
+    image: redis/redis-stack-server:7.4.0-v1
+    entrypoint:
+      [
+        "redis-server",
+        "--port",
+        "0",
+        "--tls-port",
+        "6379",
+        "--tls-cert-file",
+        "/certs/server.crt",
+        "--tls-key-file",
+        "/certs/server.key",
+        "--tls-ca-cert-file",
+        "/certs/ca.crt",
+        "--tls-auth-clients",
+        "no",
+        "--requirepass",
+        "upstash-pass",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
+    volumes: ["./certs:/certs:ro"]
+  # "Neon/Supabase": Postgres 16 that only accepts SSL + SCRAM password logins.
+  neon:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: neon_user, POSTGRES_PASSWORD: neon-pass, POSTGRES_DB: neondb }
+    volumes: ["./certs:/certs:ro", "./pg_hba.conf:/etc/pg_hba.conf:ro"]
+    entrypoint:
+      [
+        "sh",
+        "-c",
+        "install -o postgres -m 600 /certs/server.key /tmp/server.key && exec docker-entrypoint.sh postgres -c ssl=on -c ssl_cert_file=/certs/server.crt -c ssl_key_file=/tmp/server.key -c hba_file=/etc/pg_hba.conf",
+      ]
+    healthcheck:
+      { test: ["CMD-SHELL", "pg_isready -U neon_user -d neondb"], interval: 3s, retries: 30 }
+  # "Supabase pooler / Neon -pooler": PgBouncer in transaction mode on 6543, TLS required.
+  pooler:
+    image: mirror.gcr.io/edoburu/pgbouncer:latest
+    environment:
+      DB_HOST: neon
+      DB_USER: neon_user
+      DB_PASSWORD: neon-pass
+      DB_NAME: neondb
+      POOL_MODE: transaction
+      AUTH_TYPE: scram-sha-256
+      LISTEN_PORT: "6543"
+      SERVER_TLS_SSLMODE: require
+      CLIENT_TLS_SSLMODE: require
+      CLIENT_TLS_CERT_FILE: /certs/server.crt
+      CLIENT_TLS_KEY_FILE: /certs/server.key
+    volumes: ["./certs:/certs:ro"]
+    depends_on: { neon: { condition: service_healthy } }
+  fake-openai:
+    image: aegis-gateway:local
+    entrypoint: ["node", "/sim/fake-openai.mjs"]
+    volumes: ["./fake-openai.mjs:/sim/fake-openai.mjs:ro"]
+    healthcheck: { disable: true }
+  gateway:
+    image: aegis-gateway:local
+    volumes: ["./certs:/certs:ro"]
+    environment:
+      <<: *secrets
+      NODE_ENV: production
+      DATABASE_URL: postgres://neon_user:neon-pass@neon:5432/neondb?sslmode=require
+      REDIS_URL: rediss://default:upstash-pass@upstash:6379
+      OPENAI_API_KEY: sk-dummy
+      OPENAI_BASE_URL: http://fake-openai:9999/v1
+      METRICS_TOKEN: sim-metrics-token
+      CORS_ORIGINS: http://localhost:13000
+      SEMANTIC_CACHE_ENABLED: "false"
+      SANDBOX_VIRTUAL_KEY: ag-live-SimSandboxKey0000000000000000000
+    ports: ["127.0.0.1:18080:8080"]
+    depends_on: { neon: { condition: service_healthy }, upstash: { condition: service_started } }
+  # Second gateway replica behind the transaction pooler (RUN_MIGRATIONS=false, as DEPLOY.md says).
+  gateway-pooled:
+    image: aegis-gateway:local
+    volumes: ["./certs:/certs:ro"]
+    environment:
+      <<: *secrets
+      NODE_ENV: production
+      DATABASE_URL: postgres://neon_user:neon-pass@pooler:6543/neondb?sslmode=require
+      REDIS_URL: rediss://default:upstash-pass@upstash:6379
+      OPENAI_API_KEY: sk-dummy
+      OPENAI_BASE_URL: http://fake-openai:9999/v1
+      SEMANTIC_CACHE_ENABLED: "false"
+      RUN_MIGRATIONS: "false"
+    ports: ["127.0.0.1:18082:8080"]
+    depends_on: [pooler, gateway]
+  worker:
+    image: aegis-worker:local
+    volumes: ["./certs:/certs:ro"]
+    environment:
+      NODE_ENV: production
+      NODE_EXTRA_CA_CERTS: /certs/ca.crt
+      DATABASE_URL: postgres://neon_user:neon-pass@neon:5432/neondb?sslmode=require
+      REDIS_URL: rediss://default:upstash-pass@upstash:6379
+      RUN_MIGRATIONS: "false"
+      LOG_RETENTION_DAYS: "30"
+    depends_on: [gateway]
+  # "Vercel": the production Next.js build.
+  dashboard:
+    image: aegis-dashboard:local
+    environment:
+      NODE_ENV: production
+      GATEWAY_URL: http://gateway:8080
+      ADMIN_API_KEY: sim-admin-0123456789abcdef0123456789abcdef
+      DASHBOARD_PASSWORD: sim-dashboard-pass
+      DASHBOARD_SESSION_SECRET: sim-session-secret-0123456789abcdef0123456789
+      SANDBOX_VIRTUAL_KEY: ag-live-SimSandboxKey0000000000000000000
+    ports: ["127.0.0.1:13000:3000"]
+    depends_on: [gateway]
