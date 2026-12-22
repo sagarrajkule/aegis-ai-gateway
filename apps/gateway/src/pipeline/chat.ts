@@ -210,6 +210,17 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     // 2. PII redaction (values live only in this request's RAM vault).
     const vault = new PiiVault(config.piiEntityTypes);
     const messages = opts.piiMode === "off" ? body.messages : redactMessages(body.messages, vault);
+    // Other free-text fields that are forwarded upstream.
+    const redactedExtras: Pick<ChatCompletionRequest, "user" | "tools"> = {};
+    if (opts.piiMode !== "off") {
+      if (body.user) redactedExtras.user = vault.redact(body.user);
+      if (body.tools)
+        redactedExtras.tools = body.tools.map((t) =>
+          t.function.description
+            ? { ...t, function: { ...t.function, description: vault.redact(t.function.description) } }
+            : t,
+        );
+    }
     ev.piiTypes = vault.stats;
     ev.piiCount = Object.values(ev.piiTypes).reduce((a, b) => a + b, 0);
     for (const [type, n] of Object.entries(ev.piiTypes)) metrics.piiRedactions.inc({ type }, n);
@@ -313,7 +324,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     }
 
     // 5. Upstream call with cross-provider failover.
-    const upstreamBody: ChatCompletionRequest = { ...body, messages };
+    const upstreamBody: ChatCompletionRequest = { ...body, messages, ...redactedExtras };
     const clientAbort = new AbortController();
     c.req.raw.signal.addEventListener("abort", () => clientAbort.abort(), { once: true });
     const preUpstreamMs = performance.now() - startedAt;
@@ -441,7 +452,8 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       budget.record(key.id, ev.costUsd).catch(() => undefined);
     };
     const storeInCache = (completion: ChatCompletion) => {
-      if (opts.cacheControl === "bypass") return;
+      // With PII mode off the completion may echo raw identifiers; never persist it.
+      if (opts.cacheControl === "bypass" || opts.piiMode === "off") return;
       if (completion.choices.some((ch) => ch.finish_reason === "content_filter")) return;
       cache
         .store(scope, {
