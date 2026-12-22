@@ -608,26 +608,29 @@ async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
         if (ch.finish_reason) {
           if (ch.index === 0) finish = ch.finish_reason;
           if (vault) {
+            // Append text held back as a possible placeholder after this chunk's own delta.
             const tail = rh(`${ch.index}`).flush();
-            if (tail) {
-              yield emit({
-                ...chunk,
-                choices: [{ index: ch.index, delta: { content: tail }, finish_reason: null }],
-              });
-            }
-            // Tool-call arguments can also end with text held back as a possible placeholder.
+            if (tail) d.content = (typeof d.content === "string" ? d.content : "") + tail;
             for (const [key, r] of rehydrators) {
               const [choice, toolIndex] = key.split(":");
               if (toolIndex === undefined || Number(choice) !== ch.index) continue;
               const rest = r.flush();
               if (!rest) continue;
-              const call = customToolKeys.has(key)
-                ? { index: Number(toolIndex), custom: { input: rest } }
-                : { index: Number(toolIndex), function: { arguments: rest } };
-              yield emit({
-                ...chunk,
-                choices: [{ index: ch.index, delta: { tool_calls: [call] }, finish_reason: null }],
-              } as typeof chunk);
+              const index = Number(toolIndex);
+              const calls = (d.tool_calls ??= []) as Array<{
+                index: number;
+                function?: { arguments?: string };
+                custom?: { input?: string };
+              }>;
+              let call = calls.find((t) => t.index === index);
+              if (!call) calls.push((call = { index }));
+              if (customToolKeys.has(key))
+                call.custom = { ...call.custom, input: (call.custom?.input ?? "") + rest };
+              else
+                call.function = {
+                  ...call.function,
+                  arguments: (call.function?.arguments ?? "") + rest,
+                };
             }
           }
         }
