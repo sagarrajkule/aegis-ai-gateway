@@ -19,7 +19,8 @@
     "test:watch": "vitest",
     "migrate": "pnpm --filter @aegis/db migrate",
     "seed": "pnpm --filter @aegis/db seed",
-    "benchmark": "pnpm --filter @aegis/gateway build && tsx scripts/benchmark.ts"
+    "benchmark": "pnpm --filter @aegis/gateway build && tsx scripts/benchmark.ts",
+    "benchmark:worker": "pnpm --filter @aegis/worker bench"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
