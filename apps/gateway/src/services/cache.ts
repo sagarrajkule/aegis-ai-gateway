@@ -133,6 +133,8 @@ export class ResponseCache {
     return (
       this.semanticReady &&
       !scope.body.tools?.length &&
+      // Tool calls and results are not embedded, so tool history would be invisible to matching.
+      scope.messages.every((m) => m.role !== "tool" && !m.tool_calls?.length) &&
       scope.messages.every(
         (m) => !Array.isArray(m.content) || m.content.every((p) => p.type === "text"),
       ) &&
