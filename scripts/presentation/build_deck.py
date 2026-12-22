@@ -232,6 +232,7 @@ bullets(s, [
     "Managed: gateway on Cloud Run / App Runner, dashboard on Vercel, Upstash Redis, Neon or Supabase Postgres (DEPLOY.md)",
     "Upstash has no vector search: the semantic cache switches itself off there",
     "DEPLOY.md validated against local look-alikes only (scripts/managed-sim)",
+    "Launch plan, accounts and secret placement: docs/GO_LIVE.md",
 ])
 
 # 12. Status
