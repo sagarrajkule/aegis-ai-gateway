@@ -99,6 +99,13 @@ describe("admin API", () => {
     expect((await admin("/keys", { method: "POST", body: { name: "x", unknown: 1 } })).status).toBe(
       400,
     );
+    const compact = await admin("/keys", {
+      method: "POST",
+      body: { name: "compact-offset", expiresAt: "2099-01-01T00:00:00+0530" },
+    });
+    expect(compact.status).toBe(201);
+    const { key } = (await compact.json()) as { key: { expiresAt: string } };
+    expect(new Date(key.expiresAt).toISOString()).toBe("2098-12-31T18:30:00.000Z");
     for (const id of [randomUUID(), "not-a-uuid"]) {
       expect((await admin(`/keys/${id}`)).status).toBe(404);
       expect((await admin(`/keys/${id}`, { method: "PATCH", body: { name: "y" } })).status).toBe(
