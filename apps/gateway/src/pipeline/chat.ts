@@ -26,7 +26,7 @@ import { z } from "zod";
 import { GatewayError, errors } from "../errors.js";
 import { UpstreamError } from "../providers/types.js";
 import { RedisUnavailableError, withRedisDeadline } from "../redis.js";
-import { budgetUnavailable } from "../services/budget.js";
+import { type Reservation, budgetUnavailable } from "../services/budget.js";
 import type { CacheScope } from "../services/cache.js";
 import { isSandboxKey, normalizeClientIp } from "../services/sandbox.js";
 import type { AppEnv, Deps } from "../types.js";
@@ -187,8 +187,9 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
   );
 
   let streamOwnsTelemetry = false;
+  let reservation: Reservation | null = null;
   try {
-    const body = parseZod(chatSchema, raw) as unknown as ChatCompletionRequest;
+    let body = parseZod(chatSchema, raw) as unknown as ChatCompletionRequest;
     const isStream = body.stream === true;
     const includeUsage = body.stream_options?.include_usage === true;
     ev.stream = isStream;
@@ -351,6 +352,15 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       "x-aegis-pii-redacted": String(ev.piiCount),
     };
 
+    // Budgeted keys: cap uncapped output at what will be reserved, so the provider default cannot
+    // exceed the hold. Applied before the cache so capped and uncapped replies never share entries.
+    if (
+      key.monthlyBudgetUsd != null &&
+      body.max_tokens == null &&
+      body.max_completion_tokens == null
+    )
+      body = { ...body, max_completion_tokens: config.BUDGET_RESERVE_OUTPUT_TOKENS };
+
     // 4. Two-tier cache.
     const scope: CacheScope = {
       tenant: key.tenant,
@@ -407,7 +417,39 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
 
     if (redisDegraded) ev.cache = "bypass";
 
-    // 5. Upstream call with cross-provider failover.
+    // 5. Reserve the worst-case cost across the failover candidates against the budget.
+    if (key.monthlyBudgetUsd != null) {
+      const usage = {
+        // Tool definitions are billed as input too.
+        prompt_tokens: estimated + (body.tools ? estimateTokens(JSON.stringify(body.tools)) : 0),
+        completion_tokens:
+          body.max_completion_tokens ?? body.max_tokens ?? config.BUDGET_RESERVE_OUTPUT_TOKENS,
+      };
+      const estimateUsd = Math.max(
+        0,
+        ...route.candidates.slice(0, config.MAX_FAILOVER_ATTEMPTS).map((m) => costUsd(m, usage)),
+      );
+      const held = await guard(() =>
+        budget.reserve(key.id, key.monthlyBudgetUsd, estimateUsd),
+      ).catch((err) => {
+        logger.warn(
+          { component: "budget", err: (err as Error).message, requestId: ev.id },
+          "redis unavailable; refusing budgeted key",
+        );
+        throw budgetUnavailable();
+      });
+      if (!held.allowed) {
+        throw new GatewayError(
+          402,
+          `Request could cost up to $${estimateUsd.toFixed(6)}, more than the $${Math.max(0, key.monthlyBudgetUsd - held.spentUsd).toFixed(6)} left of this key's monthly budget. Lower max_tokens or raise the budget.`,
+          "insufficient_quota",
+          "budget_exceeded",
+        );
+      }
+      reservation = held.reservation;
+    }
+
+    // 6. Upstream call with cross-provider failover.
     const upstreamBody: ChatCompletionRequest = { ...body, messages, ...redactedExtras };
     const clientAbort = new AbortController();
     c.req.raw.signal.addEventListener("abort", () => clientAbort.abort(), { once: true });
@@ -567,7 +609,10 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
         ev.costSavedUsd = Math.max(0, costUsd(route.requested, usage) - ev.costUsd);
       }
       rateLimiter.recordTokens(key.id, usage.total_tokens).catch(() => undefined);
-      budget.record(key.id, ev.costUsd).catch(() => undefined);
+      if (reservation) {
+        budget.settle(reservation, ev.costUsd).catch(() => undefined);
+        reservation = null;
+      } else budget.record(key.id, ev.costUsd).catch(() => undefined);
     };
     const storeInCache = (completion: ChatCompletion) => {
       // With PII mode off the completion may echo raw identifiers; never persist it.
@@ -623,6 +668,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
     return sseResponse(gen, headers, () => clientAbort.abort());
   } catch (err) {
     recordError(ev, err);
+    if (reservation && !streamOwnsTelemetry) budget.settle(reservation, 0).catch(() => undefined);
     if (!streamOwnsTelemetry) finalizeEvent(deps, ev, startedAt);
     throw err;
   }

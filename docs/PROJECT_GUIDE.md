@@ -318,7 +318,7 @@ Code: `services/ratelimit.ts`. A Lua script implements a **sliding-window counte
 
 ### 5.6 Budgets
 
-Code: `services/budget.ts`. Spend is stored in micro-dollars at `aegis:spend:{keyId}:YYYY-MM`. The key is initialised from Postgres month-to-date spend if missing, so restarts don't reset it. A request is refused once spend ≥ budget. Because cost is only known after the model replies, a request already in flight can overshoot the cap by one request.
+Code: `services/budget.ts`. Spend is stored in micro-dollars at `aegis:spend:{keyId}:YYYY-MM`. The key is initialised from Postgres month-to-date spend if missing, so restarts don't reset it. A request is refused once spend ≥ budget. After the cache lookup, the gateway also **reserves** the request's worst-case cost (estimated prompt and tool-definition tokens + `max_tokens`, priced at the most expensive failover candidate) with an atomic Lua script. If that doesn't fit in the remaining budget the request gets 402 `budget_exceeded`. A budgeted request with no output limit gets `max_completion_tokens = BUDGET_RESERVE_OUTPUT_TOKENS` (4096), so the provider cannot produce more than was reserved. Input is an estimate (about 4 characters per token; images are not counted), and a hold whose request is lost to a gateway crash stays counted until the month ends. Once the reply is in, the reservation is replaced by the actual cost (or refunded on failure), so concurrent requests cannot jointly overshoot the cap.
 
 ### 5.7 Provider adapters
 
@@ -467,7 +467,7 @@ All configuration is environment variables, validated with zod at startup (`apps
 | Providers  | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `*_BASE_URL`, `ENABLE_MOCK_PROVIDER`, `MODEL_CATALOG_JSON`                                                       |
 | Defaults   | `DEFAULT_ROUTING_POLICY`, `DEFAULT_PII_MODE`, `DEFAULT_CACHE_CONTROL`, `PII_ENTITY_TYPES`                                                                                 |
 | Cache      | `CACHE_ENABLED`, `CACHE_TTL_SECONDS`, `SEMANTIC_CACHE_ENABLED`, `SEMANTIC_CACHE_THRESHOLD`, `SEMANTIC_CACHE_EMBEDDINGS`                                                   |
-| Resilience | `UPSTREAM_TIMEOUT_MS`, `MAX_FAILOVER_ATTEMPTS`, `CIRCUIT_BREAKER_*`, `REDIS_COMMAND_TIMEOUT_MS`                                                                           |
+| Resilience | `UPSTREAM_TIMEOUT_MS`, `MAX_FAILOVER_ATTEMPTS`, `BUDGET_RESERVE_OUTPUT_TOKENS`, `CIRCUIT_BREAKER_*`, `REDIS_COMMAND_TIMEOUT_MS`                                           |
 | Bootstrap  | `BOOTSTRAP_VIRTUAL_KEY`, `SEED_DEMO_DATA`                                                                                                                                 |
 | Sandbox    | `SANDBOX_VIRTUAL_KEY`, `SANDBOX_REQUESTS_PER_HOUR`, `SANDBOX_MAX_TOKENS`, `SANDBOX_MAX_INPUT_TOKENS`, `SANDBOX_MODELS`, `SANDBOX_RPM_LIMIT`, `SANDBOX_MONTHLY_BUDGET_USD` |
 | Worker     | `WORKER_PORT`, `WORKER_BATCH_SIZE`, `LOG_RETENTION_DAYS`                                                                                                                  |
