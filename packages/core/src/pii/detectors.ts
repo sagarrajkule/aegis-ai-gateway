@@ -9,6 +9,9 @@ export const PII_TYPES = [
   "PAN",
   "IP_ADDRESS",
   "PHONE",
+  // Detected only by an optional model-based detector (PII_NER_URL), never by regex.
+  "PERSON",
+  "LOCATION",
 ] as const;
 export type PiiType = (typeof PII_TYPES)[number];
 
@@ -105,9 +108,34 @@ const DETECTORS: Detector[] = [
   },
 ];
 
-export function detectPii(text: string, types?: ReadonlySet<PiiType>): PiiEntity[] {
+/** A value found by an external detector, redacted wherever it appears verbatim. */
+export interface PiiTerm {
+  type: PiiType;
+  value: string;
+}
+
+/** Regex detectors win overlaps with terms (e.g. a name inside an email address). */
+const TERM_PRIORITY = 100;
+
+export function detectPii(
+  text: string,
+  types?: ReadonlySet<PiiType>,
+  terms: readonly PiiTerm[] = [],
+): PiiEntity[] {
   if (!text) return [];
   const candidates: Array<PiiEntity & { priority: number }> = [];
+  for (const term of terms) {
+    if (types && !types.has(term.type)) continue;
+    for (let i = text.indexOf(term.value); i !== -1; i = text.indexOf(term.value, i + 1)) {
+      candidates.push({
+        type: term.type,
+        start: i,
+        end: i + term.value.length,
+        value: term.value,
+        priority: TERM_PRIORITY,
+      });
+    }
+  }
   for (const det of DETECTORS) {
     if (types && !types.has(det.type)) continue;
     det.pattern.lastIndex = 0;

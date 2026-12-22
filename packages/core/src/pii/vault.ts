@@ -1,4 +1,4 @@
-import { detectPii, type PiiEntity, type PiiType } from "./detectors.js";
+import { detectPii, type PiiEntity, type PiiTerm, type PiiType } from "./detectors.js";
 
 const PLACEHOLDER_RE = /\[([A-Z][A-Z_]*_\d+)\]/gi;
 /** Longest placeholder we ever emit, e.g. "[IP_ADDRESS_12345]". Used to bound stream buffering. */
@@ -13,6 +13,7 @@ export class PiiVault {
   private readonly byValue = new Map<string, string>();
   private readonly counters = new Map<PiiType, number>();
   private readonly typeCounts = new Map<PiiType, number>();
+  private terms: PiiTerm[] = [];
 
   constructor(private readonly types?: ReadonlySet<PiiType>) {}
 
@@ -29,8 +30,19 @@ export class PiiVault {
     return [...this.typeCounts.keys()];
   }
 
+  /** Adds values found by an external (model-based) detector; call before `redact`. */
+  addTerms(terms: readonly PiiTerm[]): void {
+    const seen = new Set(this.terms.map((t) => t.value));
+    for (const t of terms) {
+      const value = t.value.trim();
+      if (value.length < 2 || seen.has(value)) continue;
+      seen.add(value);
+      this.terms.push({ type: t.type, value });
+    }
+  }
+
   detect(text: string): PiiEntity[] {
-    return detectPii(text, this.types);
+    return detectPii(text, this.types, this.terms);
   }
 
   redact(text: string): string {

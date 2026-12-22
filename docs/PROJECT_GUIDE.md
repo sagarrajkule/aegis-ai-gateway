@@ -220,7 +220,12 @@ Code: `packages/core/src/pii/` (`detectors.ts`, `validators.ts`, `vault.ts`, `re
 | `IP_ADDRESS`  | Valid IPv4                                                                                                                                |
 | `PHONE`       | International `+CC…`, North American, Indian mobile; 10–15 digits                                                                         |
 
+| `PERSON` | Optional: a model-based detector (see below) |
+| `LOCATION` | Optional: a model-based detector; covers street addresses, cities and countries |
+
 Set `PII_ENTITY_TYPES=EMAIL,PHONE` to limit detection to specific types.
+
+**Model-based detection (optional).** Regexes cannot recognise names or addresses. Set `PII_NER_URL` to a [Microsoft Presidio Analyzer](https://microsoft.github.io/presidio/) (`docker compose --profile ner up -d` starts one on port 5002; any service with the same `POST /analyze` contract works). Before redaction, the gateway sends each distinct text (messages, tool-call arguments, `user`, tool descriptions, embedding inputs) to the analyzer in parallel and adds every `PERSON`/`LOCATION` span scoring at least `PII_NER_MIN_SCORE` (0.7) to the vault as a term, which is then redacted wherever it appears, like a regex match. Regex detectors win overlaps, so `alice@example.com` stays `[EMAIL_1]`. If the analyzer errors or exceeds `PII_NER_TIMEOUT_MS` (500 ms), the request continues with regex-only redaction and `aegis_pii_ner_requests_total{outcome="error"}` increases; set `PII_NER_FAIL_CLOSED=true` to return 503 `pii_detector_unavailable` instead. Measured with a local Presidio container and one short message, gateway overhead rose from about 1.4 ms to 8.3 ms p50 (12.1 ms p95); longer prompts take longer. Presidio's English model finds names and cities reliably but can miss street addresses such as "42 MG Road".
 
 **The vault.** Each request gets a new `PiiVault` that maps placeholders to values (`[EMAIL_1]` ↔ `jane@acme.com`). The same value always gets the same placeholder within a request, so the model can still reason about "the same email twice". The vault exists only in memory for the life of the request.
 
@@ -466,7 +471,7 @@ All configuration is environment variables, validated with zod at startup (`apps
 | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Core       | `DATABASE_URL`, `REDIS_URL`, `ADMIN_API_KEY` (≥ 16 chars), `PORT`, `LOG_LEVEL`, `CORS_ORIGINS`, `RUN_MIGRATIONS`                                                          |
 | Providers  | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `*_BASE_URL`, `ENABLE_MOCK_PROVIDER`, `MODEL_CATALOG_JSON`                                                       |
-| Defaults   | `DEFAULT_ROUTING_POLICY`, `DEFAULT_PII_MODE`, `DEFAULT_CACHE_CONTROL`, `PII_ENTITY_TYPES`                                                                                 |
+| Defaults   | `DEFAULT_ROUTING_POLICY`, `DEFAULT_PII_MODE`, `DEFAULT_CACHE_CONTROL`, `PII_ENTITY_TYPES`, `PII_NER_*`                                                                    |
 | Cache      | `CACHE_ENABLED`, `CACHE_TTL_SECONDS`, `SEMANTIC_CACHE_ENABLED`, `SEMANTIC_CACHE_THRESHOLD`, `SEMANTIC_CACHE_EMBEDDINGS`                                                   |
 | Resilience | `UPSTREAM_TIMEOUT_MS`, `MAX_FAILOVER_ATTEMPTS`, `BUDGET_RESERVE_OUTPUT_TOKENS`, `CIRCUIT_BREAKER_*`, `REDIS_COMMAND_TIMEOUT_MS`                                           |
 | Bootstrap  | `BOOTSTRAP_VIRTUAL_KEY`, `SEED_DEMO_DATA`                                                                                                                                 |

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../types.js";
 import { detectPii } from "./detectors.js";
-import { redactMessages, restoreCompletion } from "./request.js";
+import { messageTexts, redactMessages, restoreCompletion } from "./request.js";
 import { verhoeffValid } from "./validators.js";
 import { PiiVault, StreamRehydrator } from "./vault.js";
 
@@ -167,5 +167,39 @@ describe("StreamRehydrator", () => {
   it("is a passthrough when nothing was redacted", () => {
     const r = new StreamRehydrator(new PiiVault());
     expect(r.push("[EMA")).toBe("[EMA");
+  });
+});
+
+describe("external detector terms", () => {
+  it("redacts and restores names and locations found by a model", () => {
+    const vault = new PiiVault();
+    vault.addTerms([
+      { type: "PERSON", value: "Alice Johnson" },
+      { type: "LOCATION", value: "221B Baker Street" },
+      { type: "PERSON", value: "x" },
+    ]);
+    const red = vault.redact("Alice Johnson lives at 221B Baker Street. Ask Alice Johnson.");
+    expect(red).toBe("[PERSON_1] lives at [LOCATION_1]. Ask [PERSON_1].");
+    expect(vault.stats).toEqual({ PERSON: 2, LOCATION: 1 });
+    expect(vault.restore(red)).toBe("Alice Johnson lives at 221B Baker Street. Ask Alice Johnson.");
+  });
+
+  it("lets regex detectors win overlaps and honours PII_ENTITY_TYPES", () => {
+    const vault = new PiiVault(new Set(["EMAIL"] as const));
+    vault.addTerms([{ type: "PERSON", value: "alice" }]);
+    expect(vault.redact("alice@example.com and alice")).toBe("[EMAIL_1] and alice");
+  });
+
+  it("collects every text that is redacted", () => {
+    expect(
+      messageTexts([
+        { role: "user", content: [{ type: "text", text: "a" }] },
+        {
+          role: "assistant",
+          content: "b",
+          tool_calls: [{ id: "1", type: "function", function: { name: "f", arguments: "c" } }],
+        },
+      ]),
+    ).toEqual(["a", "b", "c"]);
   });
 });

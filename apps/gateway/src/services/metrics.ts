@@ -40,6 +40,13 @@ export class Metrics {
     registers: [this.registry],
   });
 
+  readonly nerRequests = new client.Counter({
+    name: "aegis_pii_ner_requests_total",
+    help: "Model-based PII detector calls, by outcome (ok | error)",
+    labelNames: ["outcome"] as const,
+    registers: [this.registry],
+  });
+
   readonly piiRedactions = new client.Counter({
     name: "aegis_pii_redactions_total",
     help: "PII entities redacted",

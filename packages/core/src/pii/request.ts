@@ -33,6 +33,22 @@ export function redactMessages(messages: ChatMessage[], vault: PiiVault): ChatMe
   });
 }
 
+/** Every free-text string `redactMessages` would process, e.g. to send to an external detector. */
+export function messageTexts(messages: ChatMessage[]): string[] {
+  const out: string[] = [];
+  const add = (s: string) => {
+    out.push(s);
+    return s;
+  };
+  for (const m of messages) {
+    if (typeof m.content === "string") out.push(m.content);
+    else if (Array.isArray(m.content))
+      for (const p of m.content) if (p.type === "text") out.push(p.text);
+    mapToolCalls(m.tool_calls, add);
+  }
+  return out.filter(Boolean);
+}
+
 export function restoreCompletion(completion: ChatCompletion, vault: PiiVault): ChatCompletion {
   if (vault.size === 0) return completion;
   const fn = (s: string) => vault.restore(s);
