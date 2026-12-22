@@ -1,0 +1,12 @@
+**/node_modules
+**/dist
+**/.next
+**/coverage
+.git
+.github
+infra
+.env
+.env.*
+!.env.example
+*.md
+!apps/**/README.md
