@@ -8,7 +8,8 @@
     "dev": "tsx watch --clear-screen=false --env-file-if-exists=../../.env src/index.ts",
     "build": "tsup",
     "start": "node --enable-source-maps dist/index.js",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "bench": "tsx --env-file-if-exists=../../.env bench/throughput.ts"
   },
   "dependencies": {
     "ioredis": "^5.4.2",

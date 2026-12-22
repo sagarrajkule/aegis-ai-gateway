@@ -121,6 +121,7 @@ pnpm dev            # gateway :8080, worker :8081, dashboard :3000
 | `pnpm typecheck` / `pnpm lint` / `pnpm format:check` | Static checks                                                                 |
 | `pnpm build`                                         | Build every package                                                           |
 | `pnpm benchmark`                                     | Build the gateway and measure its latency overhead (needs Postgres and Redis) |
+| `pnpm benchmark:worker`                              | Measure telemetry worker throughput from Redis Streams into Postgres          |
 | `pnpm seed`                                          | Load 7 days of demo telemetry into the `demo` tenant (idempotent)             |
 
 ## API
@@ -222,6 +223,17 @@ Measured with `pnpm benchmark` (see [`scripts/benchmark.ts`](scripts/benchmark.t
 | Exact Redis cache hit      | 1.23     | 2.03     | 3.61     | — (no upstream call)                  |
 
 p50/p95/p99 are end-to-end client latencies over loopback HTTP. Gateway overhead is the server-reported `x-aegis-overhead-ms` (total time minus upstream time). The miss path includes auth, rate limiting, PII redaction and restoration, the exact and semantic (vector) cache lookups, and telemetry publishing. Hardware: 8 vCPU Intel Xeon VM, Node 22.24. Results vary with hardware and Redis/Postgres latency; run `pnpm benchmark` (`BENCH_REQUESTS`, `BENCH_WARMUP`) in your own environment.
+
+### Telemetry worker throughput
+
+Measured with `pnpm benchmark:worker` (see [`apps/worker/bench/throughput.ts`](apps/worker/bench/throughput.ts)): 100,000 synthetic events are pre-filled into a private Redis stream, then `TelemetryConsumer`s drain it into Postgres with the default batch size of 500. Same hardware and `docker compose` Postgres/Redis as above.
+
+| Consumers | Drain to Postgres |
+| --------- | ----------------- |
+| 1         | 11,041 events/s   |
+| 4         | 29,158 events/s   |
+
+Scale out by running more worker replicas (each joins the same consumer group). Writing the events into the stream ran at about 90,000 events/s with pipelined `XADD`; the gateway sends one `XADD` per request, so this is not its limit. Tune with `BENCH_EVENTS`, `BENCH_CONSUMERS` and `WORKER_BATCH_SIZE`.
 
 ## Security model
 

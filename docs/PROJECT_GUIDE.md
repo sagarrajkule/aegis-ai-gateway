@@ -114,6 +114,7 @@ aegis-ai-gateway/
 │   │                     # router, token estimation, SSE parser, shared types
 │   └── db/               # migrations, key/log/stats queries, demo seeder
 ├── scripts/benchmark.ts  # latency benchmark (pnpm benchmark)
+│                         # worker throughput: apps/worker/bench (pnpm benchmark:worker)
 ├── docker/               # multi-stage Dockerfiles for gateway, worker, dashboard
 ├── docker-compose.yml    # full local stack
 ├── infra/terraform/      # aws/ (ECS Fargate, ALB, RDS, MemoryDB) and gcp/ (Cloud Run, Cloud SQL, Memorystore)
@@ -530,14 +531,15 @@ curl -s localhost:8080/admin/pii/preview -H "Authorization: Bearer $ADMIN_API_KE
 
 ## 14. Testing, benchmark and CI
 
-| Command             | What it runs                                                                   |
-| ------------------- | ------------------------------------------------------------------------------ |
-| `pnpm test`         | Vitest unit + integration tests (integration needs Postgres and Redis running) |
-| `pnpm typecheck`    | `tsc` across packages                                                          |
-| `pnpm lint`         | ESLint                                                                         |
-| `pnpm format:check` | Prettier                                                                       |
-| `pnpm build`        | Builds gateway, worker (tsup) and dashboard (Next.js)                          |
-| `pnpm benchmark`    | Builds the gateway and measures latency (see README "Performance")             |
+| Command                 | What it runs                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------ |
+| `pnpm test`             | Vitest unit + integration tests (integration needs Postgres and Redis running)             |
+| `pnpm typecheck`        | `tsc` across packages                                                                      |
+| `pnpm lint`             | ESLint                                                                                     |
+| `pnpm format:check`     | Prettier                                                                                   |
+| `pnpm build`            | Builds gateway, worker (tsup) and dashboard (Next.js)                                      |
+| `pnpm benchmark`        | Builds the gateway and measures latency (see README "Performance")                         |
+| `pnpm benchmark:worker` | Measures telemetry worker throughput (about 11k events/s with one consumer, 29k with four) |
 
 Test map:
 
