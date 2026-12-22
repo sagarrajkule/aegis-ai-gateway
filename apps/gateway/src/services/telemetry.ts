@@ -22,8 +22,16 @@ export class TelemetryPublisher {
     private readonly opts: { maxLen: number; redisTimeoutMs: number },
   ) {}
 
+  private readonly inFlight = new Set<Promise<void>>();
+
   publish(event: TelemetryEvent): void {
-    void this.send(event);
+    const p = this.send(event).finally(() => this.inFlight.delete(p));
+    this.inFlight.add(p);
+  }
+
+  /** Waits for in-flight events (including Postgres fallbacks) so shutdown does not lose them. */
+  async flush(): Promise<void> {
+    await Promise.allSettled([...this.inFlight]);
   }
 
   /** Resolves once the event is stored (or dropped); exposed for tests. */

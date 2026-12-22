@@ -142,5 +142,6 @@ export async function buildDeps(
 }
 
 export async function closeDeps(deps: Deps): Promise<void> {
+  await deps.telemetry.flush();
   await Promise.allSettled([deps.redis.quit(), deps.db.end()]);
 }
