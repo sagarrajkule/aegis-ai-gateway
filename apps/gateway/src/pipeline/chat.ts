@@ -189,7 +189,7 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
   let streamOwnsTelemetry = false;
   let reservation: Reservation | null = null;
   try {
-    const body = parseZod(chatSchema, raw) as unknown as ChatCompletionRequest;
+    let body = parseZod(chatSchema, raw) as unknown as ChatCompletionRequest;
     const isStream = body.stream === true;
     const includeUsage = body.stream_options?.include_usage === true;
     ev.stream = isStream;
@@ -352,6 +352,15 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       "x-aegis-pii-redacted": String(ev.piiCount),
     };
 
+    // Budgeted keys: cap uncapped output at what will be reserved, so the provider default cannot
+    // exceed the hold. Applied before the cache so capped and uncapped replies never share entries.
+    if (
+      key.monthlyBudgetUsd != null &&
+      body.max_tokens == null &&
+      body.max_completion_tokens == null
+    )
+      body = { ...body, max_completion_tokens: config.BUDGET_RESERVE_OUTPUT_TOKENS };
+
     // 4. Two-tier cache.
     const scope: CacheScope = {
       tenant: key.tenant,
@@ -442,9 +451,6 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
 
     // 6. Upstream call with cross-provider failover.
     const upstreamBody: ChatCompletionRequest = { ...body, messages, ...redactedExtras };
-    // Cap uncapped output at what was reserved, so the provider default cannot exceed the hold.
-    if (reservation && body.max_tokens == null && body.max_completion_tokens == null)
-      upstreamBody.max_completion_tokens = config.BUDGET_RESERVE_OUTPUT_TOKENS;
     const clientAbort = new AbortController();
     c.req.raw.signal.addEventListener("abort", () => clientAbort.abort(), { once: true });
     const preUpstreamMs = performance.now() - startedAt;
