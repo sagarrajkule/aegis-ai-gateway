@@ -105,11 +105,13 @@ const res = await client.chat.completions.create(
 
 ## Local development
 
+Step-by-step guide with prerequisites, the edit/test workflow and troubleshooting: [docs/LOCAL_DEVELOPMENT.md](docs/LOCAL_DEVELOPMENT.md). Short version:
+
 Requirements: Node 22, pnpm 9, and Docker (for Postgres 16 and Redis Stack). Stop the Compose quick-start stack first (`docker compose down`), because it uses the same ports. No provider keys are needed; with none set, requests go to the built-in mock provider.
 
 ```bash
 pnpm install
-docker compose up -d postgres redis
+docker compose up -d --wait postgres redis
 cp .env.example .env
 pnpm migrate
 pnpm dev            # gateway :8080, worker :8081, dashboard :3000

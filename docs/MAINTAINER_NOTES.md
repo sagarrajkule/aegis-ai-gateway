@@ -2,15 +2,16 @@
 
 Read this when you come back to the project after a break. It records what the other docs do not: **why** things are built the way they are, what has and has not been verified, known limitations, and how to get productive again quickly.
 
-| Document                                                          | Read it for                                                                                    |
-| ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| [README.md](../README.md)                                         | Feature list, endpoints, headers, main settings, benchmark numbers                             |
-| [PROJECT_GUIDE.md](PROJECT_GUIDE.md)                              | How everything works: request flow, each component, data model, tests, CI                      |
-| [DEPLOY.md](../DEPLOY.md)                                         | Step-by-step managed-cloud deployment (Cloud Run / App Runner, Vercel, Upstash, Neon/Supabase) |
-| [scripts/managed-sim/README.md](../scripts/managed-sim/README.md) | Local stand-ins for Upstash and Neon/Supabase used to validate `DEPLOY.md`                     |
-| [GO_LIVE.md](GO_LIVE.md)                                          | Launch plan: pending items, accounts, where each config value and secret lives                 |
-| **This file**                                                     | Decisions, verification status, limitations, open items, resume checklist                      |
-| [AegisAI-Gateway-Overview.pptx](AegisAI-Gateway-Overview.pptx)    | 12-slide overview for presenting or a quick refresher                                          |
+| Document                                                          | Read it for                                                                                              |
+| ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| [README.md](../README.md)                                         | Feature list, endpoints, headers, main settings, benchmark numbers                                       |
+| [PROJECT_GUIDE.md](PROJECT_GUIDE.md)                              | How everything works: request flow, each component, data model, tests, CI                                |
+| [DEPLOY.md](../DEPLOY.md)                                         | Step-by-step managed-cloud deployment (Cloud Run / App Runner, Vercel, Upstash, Neon/Supabase)           |
+| [scripts/managed-sim/README.md](../scripts/managed-sim/README.md) | Local stand-ins for Upstash and Neon/Supabase used to validate `DEPLOY.md`                               |
+| [LOCAL_DEVELOPMENT.md](LOCAL_DEVELOPMENT.md)                      | Copy-paste local setup for development: prerequisites, first run, edit/test loop, reset, troubleshooting |
+| [GO_LIVE.md](GO_LIVE.md)                                          | Launch plan: pending items, accounts, where each config value and secret lives                           |
+| **This file**                                                     | Decisions, verification status, limitations, open items, resume checklist                                |
+| [AegisAI-Gateway-Overview.pptx](AegisAI-Gateway-Overview.pptx)    | 12-slide overview for presenting or a quick refresher                                                    |
 
 ---
 
