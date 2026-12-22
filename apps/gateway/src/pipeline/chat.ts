@@ -217,7 +217,10 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       if (body.tools)
         redactedExtras.tools = body.tools.map((t) =>
           t.function.description
-            ? { ...t, function: { ...t.function, description: vault.redact(t.function.description) } }
+            ? {
+                ...t,
+                function: { ...t.function, description: vault.redact(t.function.description) },
+              }
             : t,
         );
     }
