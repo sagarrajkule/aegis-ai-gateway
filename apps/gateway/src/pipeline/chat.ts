@@ -595,6 +595,10 @@ async function* streamToClient(args: StreamArgs): AsyncGenerator<string> {
             for (const tc of d.tool_calls) {
               if (tc.function?.arguments)
                 tc.function.arguments = rh(`${ch.index}:${tc.index}`).push(tc.function.arguments);
+              // OpenAI custom tools stream their free-text input in `custom.input`.
+              const custom = (tc as { custom?: { input?: unknown } }).custom;
+              if (custom && typeof custom.input === "string" && custom.input)
+                custom.input = rh(`${ch.index}:${tc.index}`).push(custom.input);
             }
           }
         }
