@@ -224,6 +224,35 @@ describe("governance", () => {
     expect(statuses).toEqual([200, 200, 429]);
   });
 
+  it("refuses requests whose worst-case cost exceeds the remaining budget", async () => {
+    const { secret: small } = await createVirtualKey(deps.db, {
+      name: "small",
+      tenant,
+      monthlyBudgetUsd: 0.001,
+    });
+    const big = await chat({ messages: user("hi"), max_tokens: 100_000 }, {}, small);
+    expect(big.status).toBe(402);
+    expect((await big.json()).error.code).toBe("budget_exceeded");
+    const ok = await chat({ messages: user("hi"), max_tokens: 5 }, {}, small);
+    expect(ok.status).toBe(200);
+  });
+
+  it("holds reservations against concurrent requests and settles to actual cost", async () => {
+    const keyId = randomUUID();
+    const counter = `aegis:spend:{${keyId}}:${new Date().toISOString().slice(0, 7)}`;
+    const a = await deps.budget.reserve(keyId, 0.001, 0.0006);
+    expect(a.allowed).toBe(true);
+    // A concurrent request that would fit alone is refused while the first is in flight.
+    expect((await deps.budget.reserve(keyId, 0.001, 0.0006)).allowed).toBe(false);
+    await deps.budget.settle(a.reservation!, 0.0001);
+    expect(await deps.redis.get(counter)).toBe("100");
+    const b = await deps.budget.reserve(keyId, 0.001, 0.0006);
+    expect(b.allowed).toBe(true);
+    await deps.budget.settle(b.reservation!, 0); // refund
+    expect(await deps.redis.get(counter)).toBe("100");
+    await deps.redis.del(counter);
+  });
+
   it("enforces monthly budgets", async () => {
     const { secret: broke } = await createVirtualKey(deps.db, {
       name: "broke",
