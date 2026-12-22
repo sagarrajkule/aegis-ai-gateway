@@ -267,6 +267,13 @@ export async function handleChatCompletions(c: Context<AppEnv>, deps: Deps): Pro
       throw new GatewayError(503, err.message, "service_unavailable", "no_available_provider");
     }
     ev.routingPolicy = route.policy;
+    if (key.monthlyBudgetUsd != null && route.candidates.some((m) => m.inferred)) {
+      throw errors.badRequest(
+        `Model "${body.model}" has no pricing in the catalog, so this key's budget cannot be enforced. Add it via MODEL_CATALOG_JSON.`,
+        "model_not_priced",
+        "model",
+      );
+    }
 
     const baseHeaders: Record<string, string> = {
       ...rl.headers,
