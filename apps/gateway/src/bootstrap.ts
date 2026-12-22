@@ -7,6 +7,7 @@ import {
   isRequestLogEmpty,
   migrate,
   seedDemoData,
+  updateKey,
 } from "@aegis/db";
 import type { Config } from "./config.js";
 import type { Logger } from "./logger.js";
@@ -41,6 +42,7 @@ export async function buildDeps(
     if (seeded.seeded) logger.info(seeded, "demo data seeded");
   }
   const redis = createRedis(config.REDIS_URL, logger, "aegis-gateway");
+  const auth = new KeyAuthenticator(db, redis, config.REDIS_COMMAND_TIMEOUT_MS);
   const providers = ProviderRegistry.fromConfig(config);
   const catalog = ModelCatalog.fromJson(config.MODEL_CATALOG_JSON);
   const cache = new ResponseCache(
@@ -92,6 +94,17 @@ export async function buildDeps(
       logger.info("public sandbox key created");
     } else if (!isSandboxKey(existing)) {
       throw new Error("SANDBOX_VIRTUAL_KEY belongs to an existing non-sandbox key; use a new key");
+    } else if (
+      existing.rpmLimit !== config.SANDBOX_RPM_LIMIT ||
+      existing.monthlyBudgetUsd !== config.SANDBOX_MONTHLY_BUDGET_USD
+    ) {
+      // Keep the stored key in step with the configured caps across restarts.
+      await updateKey(db, existing.id, {
+        rpmLimit: config.SANDBOX_RPM_LIMIT,
+        monthlyBudgetUsd: config.SANDBOX_MONTHLY_BUDGET_USD,
+      });
+      await auth.invalidate(hashVirtualKey(secret)).catch(() => undefined);
+      logger.info("public sandbox key limits updated from configuration");
     }
   }
 
@@ -102,7 +115,7 @@ export async function buildDeps(
     db,
     catalog,
     providers,
-    auth: new KeyAuthenticator(db, redis, config.REDIS_COMMAND_TIMEOUT_MS),
+    auth,
     rateLimiter: new RateLimiter(redis),
     sandbox: new SandboxGuard(redis, {
       requestsPerHour: config.SANDBOX_REQUESTS_PER_HOUR,
