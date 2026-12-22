@@ -67,6 +67,15 @@ describe("redis unavailable (fail-open)", () => {
     expect(text).toContain("data: [DONE]");
   });
 
+  it("still serves embeddings for rate-limited, budgeted keys", async () => {
+    const res = await app.request("/v1/embeddings", {
+      method: "POST",
+      headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+      body: JSON.stringify({ model: "mock-embed", input: "hello" }),
+    });
+    expect(res.status).toBe(200);
+  });
+
   it("reports degraded readiness without failing it", async () => {
     const res = await app.request("/readyz");
     expect(res.status).toBe(200);

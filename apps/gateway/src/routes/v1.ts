@@ -14,6 +14,7 @@ import {
 import { resolveOptions } from "../pipeline/options.js";
 import { extractApiKey } from "../services/auth.js";
 import { UpstreamError } from "../providers/types.js";
+import { withRedisDeadline } from "../redis.js";
 import type { AppEnv, Deps } from "../types.js";
 
 const AUTH_MESSAGES: Record<string, string> = {
@@ -96,10 +97,20 @@ export function v1Routes(deps: Deps) {
       }
       const inputs = Array.isArray(body.input) ? body.input : [body.input];
       const estimated = inputs.reduce((n, s) => n + estimateTokens(s), 0);
-      const rl = await deps.rateLimiter.check(
-        key.id,
-        { rpm: key.rpmLimit, tpm: key.tpmLimit },
-        estimated,
+      // Same fail-open behaviour as chat completions when Redis is unavailable.
+      const guard = <T>(op: () => Promise<T>) =>
+        withRedisDeadline(deps.redis, deps.config.REDIS_COMMAND_TIMEOUT_MS, op);
+      const degrade = (component: string, err: unknown) =>
+        deps.logger.warn(
+          { component, err: (err as Error).message, requestId: ev.id },
+          "redis unavailable; failing open",
+        );
+      const limits = { rpm: key.rpmLimit, tpm: key.tpmLimit };
+      const rl = await guard(() => deps.rateLimiter.check(key.id, limits, estimated)).catch(
+        (err) => {
+          degrade("rate-limit", err);
+          return { allowed: true as const, retryAfterSeconds: 0, headers: {} };
+        },
       );
       if (!rl.allowed)
         throw new GatewayError(
@@ -109,7 +120,12 @@ export function v1Routes(deps: Deps) {
           `rate_limit_exceeded_${rl.reason === "rpm" ? "requests" : "tokens"}`,
           rl.headers,
         );
-      const spend = await deps.budget.check(key.id, key.monthlyBudgetUsd);
+      const spend = await guard(() => deps.budget.check(key.id, key.monthlyBudgetUsd)).catch(
+        (err) => {
+          degrade("budget", err);
+          return deps.budget.checkFromDb(key.id, key.monthlyBudgetUsd);
+        },
+      );
       if (!spend.allowed)
         throw new GatewayError(
           402,
