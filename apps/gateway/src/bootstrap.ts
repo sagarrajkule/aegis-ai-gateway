@@ -12,7 +12,7 @@ import {
 import type { Config } from "./config.js";
 import type { Logger } from "./logger.js";
 import { ProviderRegistry } from "./providers/registry.js";
-import { createRedis } from "./redis.js";
+import { createRedis, withRedisDeadline } from "./redis.js";
 import { KeyAuthenticator } from "./services/auth.js";
 import { BudgetGuard } from "./services/budget.js";
 import { ResponseCache } from "./services/cache.js";
@@ -103,7 +103,9 @@ export async function buildDeps(
         rpmLimit: config.SANDBOX_RPM_LIMIT,
         monthlyBudgetUsd: config.SANDBOX_MONTHLY_BUDGET_USD,
       });
-      await auth.invalidate(hashVirtualKey(secret)).catch(() => undefined);
+      await withRedisDeadline(redis, config.REDIS_COMMAND_TIMEOUT_MS, () =>
+        auth.invalidate(hashVirtualKey(secret)),
+      ).catch(() => undefined);
       logger.info("public sandbox key limits updated from configuration");
     }
   }
