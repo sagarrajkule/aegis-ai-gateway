@@ -164,8 +164,17 @@ describe("dashboard stats", () => {
 
   it("prunes only logs older than the retention window", async () => {
     const old = event({ ts: new Date(Date.now() - 40 * 86_400_000).toISOString() });
-    await insertRequestLogs(db, [old]);
-    expect(await pruneRequestLogs(db, 30)).toBeGreaterThanOrEqual(1);
-    expect((await overviewStats(db, "1h", key.id)).requests).toBe(5);
+    // Prune inside a rolled-back transaction so other tenants' old logs survive the test.
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const tx = client as unknown as Db;
+      await insertRequestLogs(tx, [old]);
+      expect(await pruneRequestLogs(tx, 30)).toBeGreaterThanOrEqual(1);
+      expect(await listRequestLogs(tx, { keyId: key.id, limit: 10 })).toHaveLength(5);
+    } finally {
+      await client.query("ROLLBACK");
+      client.release();
+    }
   });
 });
