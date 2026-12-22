@@ -14,18 +14,19 @@ export function healthRoutes(deps: Deps) {
         new Promise<never>((_, rej) => setTimeout(() => rej(new Error("timeout")), 2000)),
       ]);
     const [redis, db] = await Promise.allSettled([
-      timeout(deps.redis.ping()),
+      timeout(
+        deps.redis.status === "ready" ? deps.redis.ping() : Promise.reject(new Error("down")),
+      ),
       timeout(deps.db.query("SELECT 1")),
     ]);
     const checks = {
       redis: redis.status === "fulfilled" ? "ok" : "down",
       postgres: db.status === "fulfilled" ? "ok" : "down",
     };
-    const ok = checks.redis === "ok" && checks.postgres === "ok";
-    return c.json(
-      { status: ok ? "ready" : "not_ready", checks, providers: deps.providers.configured() },
-      ok ? 200 : 503,
-    );
+    // Requests fail open without Redis (no cache, unenforced rate limits), so only Postgres gates readiness.
+    const ok = checks.postgres === "ok";
+    const status = !ok ? "not_ready" : checks.redis === "ok" ? "ready" : "degraded";
+    return c.json({ status, checks, providers: deps.providers.configured() }, ok ? 200 : 503);
   });
 
   app.get("/metrics", async (c) => {

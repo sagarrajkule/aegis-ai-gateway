@@ -10,6 +10,7 @@ import type { ResponseCache } from "./services/cache.js";
 import type { CircuitBreaker } from "./services/circuit-breaker.js";
 import type { Metrics } from "./services/metrics.js";
 import type { RateLimiter } from "./services/ratelimit.js";
+import type { SandboxGuard } from "./services/sandbox.js";
 import type { TelemetryPublisher } from "./services/telemetry.js";
 
 export interface Deps {
@@ -21,6 +22,7 @@ export interface Deps {
   providers: ProviderRegistry;
   auth: KeyAuthenticator;
   rateLimiter: RateLimiter;
+  sandbox: SandboxGuard;
   budget: BudgetGuard;
   breaker: CircuitBreaker;
   cache: ResponseCache;

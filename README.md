@@ -79,6 +79,8 @@ docker compose up -d --build
 - Gateway: http://localhost:8080 (OpenAI base URL `http://localhost:8080/v1`)
 - Dashboard: http://localhost:3000 (password: `DASHBOARD_PASSWORD`, default `change-me`)
 - A development key `ag-test-DevBootstrapKey00000000000000000` is created from `BOOTSTRAP_VIRTUAL_KEY`.
+- The public sandbox is at http://localhost:3000/sandbox (no login; see [Public sandbox](#public-sandbox)).
+- To explore the dashboard with a week of realistic traffic, start with `SEED_DEMO_DATA=true docker compose up -d --build`. The gateway seeds 7 days of demo telemetry (tenant `demo`: keys, exact and semantic cache hits, PII redactions, failovers, errors) on boot when `request_logs` is empty. On an existing database run `pnpm seed`; both are idempotent.
 
 ```bash
 curl http://localhost:8080/v1/chat/completions \
@@ -111,11 +113,13 @@ pnpm migrate
 pnpm dev            # gateway :8080, worker :8081, dashboard :3000
 ```
 
-| Command                                              | Description                                                            |
-| ---------------------------------------------------- | ---------------------------------------------------------------------- |
-| `pnpm test`                                          | Unit and integration tests (integration tests need Postgres and Redis) |
-| `pnpm typecheck` / `pnpm lint` / `pnpm format:check` | Static checks                                                          |
-| `pnpm build`                                         | Build every package                                                    |
+| Command                                              | Description                                                                   |
+| ---------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `pnpm test`                                          | Unit and integration tests (integration tests need Postgres and Redis)        |
+| `pnpm typecheck` / `pnpm lint` / `pnpm format:check` | Static checks                                                                 |
+| `pnpm build`                                         | Build every package                                                           |
+| `pnpm benchmark`                                     | Build the gateway and measure its latency overhead (needs Postgres and Redis) |
+| `pnpm seed`                                          | Load 7 days of demo telemetry into the `demo` tenant (idempotent)             |
 
 ## API
 
@@ -131,13 +135,14 @@ Keys are also accepted in `x-api-key` and `api-key` headers.
 
 **Request headers** (optional overrides):
 
-| Header                   | Values                                                                                         |
-| ------------------------ | ---------------------------------------------------------------------------------------------- |
-| `x-aegis-routing-policy` | `passthrough` \| `balanced` \| `cost-optimized` \| `high-accuracy`                             |
-| `x-aegis-pii-mode`       | `redact-and-restore` \| `redact-only` \| `block` \| `off` (ignored if the key enforces a mode) |
-| `x-aegis-cache-control`  | `default` \| `bypass` \| `force-refresh`                                                       |
+| Header                    | Values                                                                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `x-aegis-routing-policy`  | `passthrough` \| `balanced` \| `cost-optimized` \| `high-accuracy`                                                                                            |
+| `x-aegis-pii-mode`        | `redact-and-restore` \| `redact-only` \| `block` \| `off` (ignored if the key enforces a mode)                                                                |
+| `x-aegis-cache-control`   | `default` \| `bypass` \| `force-refresh`                                                                                                                      |
+| `x-aegis-simulate-outage` | `true`: the primary model fails with a simulated 503 so the request fails over. Only for `ag-test-` and sandbox keys; never trips the shared circuit breaker. |
 
-**Response headers**: `x-aegis-request-id`, `x-aegis-cache` (`hit-exact`, `hit-semantic`, `miss`, `bypass`), `x-aegis-cache-similarity`, `x-aegis-provider`, `x-aegis-model`, `x-aegis-routing-policy`, `x-aegis-pii-redacted`, `x-aegis-overhead-ms`, `x-ratelimit-*`, and `retry-after` on 429.
+**Response headers**: `x-aegis-request-id`, `x-aegis-cache` (`hit-exact`, `hit-semantic`, `miss`, `bypass`, `bypass-redis-error`), `x-aegis-cache-similarity`, `x-aegis-provider`, `x-aegis-model`, `x-aegis-routing-policy`, `x-aegis-pii-redacted`, `x-aegis-overhead-ms`, `x-aegis-failovers`, `x-aegis-sandbox-remaining` (sandbox keys), `x-ratelimit-*`, and `retry-after` on 429.
 
 Errors use the OpenAI error shape (`{"error":{"message","type","code"}}`) with codes such as `invalid_api_key`, `rate_limit_exceeded_requests`, `rate_limit_exceeded_tokens`, `budget_exceeded`, `pii_detected`, `model_not_allowed`, `no_available_provider`, and `upstream_unavailable`.
 
@@ -158,24 +163,63 @@ Errors use the OpenAI error shape (`{"error":{"message","type","code"}}`) with c
 | Endpoint       | Description                                      |
 | -------------- | ------------------------------------------------ |
 | `GET /healthz` | Liveness                                         |
-| `GET /readyz`  | Readiness (Postgres and Redis)                   |
+| `GET /readyz`  | Readiness (Postgres; Redis down = `degraded`)    |
 | `GET /metrics` | Prometheus metrics; protect with `METRICS_TOKEN` |
 
 ## Configuration
 
 All settings are environment variables and are validated at startup. See [`.env.example`](.env.example) for the full list. The most important ones:
 
-| Variable                                                                | Default                                          | Description                                                                    |
-| ----------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------ |
-| `DATABASE_URL`, `REDIS_URL`                                             | —                                                | Postgres 16 and Redis connection strings                                       |
-| `ADMIN_API_KEY`                                                         | —                                                | Required, at least 16 characters                                               |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`                 | —                                                | Configure at least one in production                                           |
-| `ENABLE_MOCK_PROVIDER`                                                  | on when no provider is configured                | Never enabled in production                                                    |
-| `DEFAULT_ROUTING_POLICY` / `DEFAULT_PII_MODE` / `DEFAULT_CACHE_CONTROL` | `passthrough` / `redact-and-restore` / `default` | Gateway-wide defaults                                                          |
-| `SEMANTIC_CACHE_THRESHOLD`                                              | `0.94`                                           | Minimum cosine similarity for a semantic hit                                   |
-| `SEMANTIC_CACHE_EMBEDDINGS`                                             | `local`                                          | `local` (in-process hashing embedder, no network calls), `openai`, or `gemini` |
-| `MAX_FAILOVER_ATTEMPTS`                                                 | `3`                                              | Upstream attempts per request                                                  |
-| `CIRCUIT_BREAKER_*`                                                     | 5 failures / 30 s / 30 s cooldown                | Breaker tuning                                                                 |
+| Variable                                                                | Default                                          | Description                                                                      |
+| ----------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `DATABASE_URL`, `REDIS_URL`                                             | —                                                | Postgres 16 and Redis connection strings                                         |
+| `ADMIN_API_KEY`                                                         | —                                                | Required, at least 16 characters                                                 |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`                 | —                                                | Configure at least one in production                                             |
+| `ENABLE_MOCK_PROVIDER`                                                  | on when no provider is configured                | Never enabled in production                                                      |
+| `DEFAULT_ROUTING_POLICY` / `DEFAULT_PII_MODE` / `DEFAULT_CACHE_CONTROL` | `passthrough` / `redact-and-restore` / `default` | Gateway-wide defaults                                                            |
+| `SEMANTIC_CACHE_THRESHOLD`                                              | `0.94`                                           | Minimum cosine similarity for a semantic hit                                     |
+| `SEMANTIC_CACHE_EMBEDDINGS`                                             | `local`                                          | `local` (in-process hashing embedder, no network calls), `openai`, or `gemini`   |
+| `MAX_FAILOVER_ATTEMPTS`                                                 | `3`                                              | Upstream attempts per request                                                    |
+| `CIRCUIT_BREAKER_*`                                                     | 5 failures / 30 s / 30 s cooldown                | Breaker tuning                                                                   |
+| `REDIS_COMMAND_TIMEOUT_MS`                                              | `200`                                            | Deadline for each Redis call on the request path (see [Resilience](#resilience)) |
+
+## Public sandbox
+
+Set `SANDBOX_VIRTUAL_KEY` (an `ag-live-`/`ag-test-` key you generate) on both the gateway and the dashboard to enable an unauthenticated demo at `/sandbox`. The gateway creates the key on boot with `metadata.sandbox = true`; the dashboard keeps it server-side and never sends it to the browser.
+
+Requests made with a sandbox key are restricted:
+
+- **Per-visitor quota:** `SANDBOX_REQUESTS_PER_HOUR` (default 10) per client IP, counted in Redis. The dashboard forwards the visitor IP from the last `X-Forwarded-For` entry (`SANDBOX_CLIENT_IP_HEADER`). If Redis is down the sandbox returns 503 rather than running without limits.
+- **Small, cheap requests:** `max_tokens` is capped at `SANDBOX_MAX_TOKENS` (300), prompts at `SANDBOX_MAX_INPUT_TOKENS` (1000), and routing is forced to `SANDBOX_MODELS` (low-cost models from every provider: `gpt-4o-mini`, `gemini-2.5-flash`, `claude-3-5-haiku`, `gpt-4.1-mini`, `gemini-2.0-flash`, plus the mock models locally; the first configured one answers and the next is the failover backup) whatever model the client asks for.
+- **Key-wide caps:** `SANDBOX_RPM_LIMIT` (60 requests/minute) and `SANDBOX_MONTHLY_BUDGET_USD` ($5) apply across all visitors.
+
+The sandbox page has a **Simulate Provider Outage (503)** switch that sends `x-aegis-simulate-outage: true`; the response shows `failover triggered` and the backup model that answered. The operator playground has the same switch for `ag-test-` keys.
+
+## Resilience
+
+Redis is on the hot path but is not allowed to take the gateway down. Every Redis call made while serving a request has a `REDIS_COMMAND_TIMEOUT_MS` deadline (200 ms by default), and calls fail immediately while the client is reconnecting. When Redis is unavailable the gateway **fails open**:
+
+| Component        | Behaviour without Redis                                             |
+| ---------------- | ------------------------------------------------------------------- |
+| Key lookup       | Resolved from Postgres (the Redis key cache is skipped)             |
+| Rate limits      | Not enforced for the request                                        |
+| Monthly budgets  | Still enforced, from month-to-date spend in Postgres                |
+| Response cache   | Skipped; the response carries `x-aegis-cache: bypass-redis-error`   |
+| Circuit breakers | Treated as closed; failover across candidates still applies         |
+| Telemetry        | Best-effort; events that cannot be published are dropped and logged |
+
+Each degradation is logged as a structured `redis unavailable; failing open` warning, and `/readyz` reports `degraded` (HTTP 200) so load balancers keep routing traffic. Only an unreachable Postgres makes the gateway not ready. The public sandbox is the exception: it fails closed (HTTP 503) because its per-IP limit cannot be enforced.
+
+## Performance
+
+Measured with `pnpm benchmark` (see [`scripts/benchmark.ts`](scripts/benchmark.ts)): the built gateway runs as a separate production-mode process against a local OpenAI-compatible mock upstream that answers in well under 1 ms, with Postgres 16 and Redis Stack from `docker compose`. Each scenario sends 1,000 sequential requests after 100 warm-up requests.
+
+| Scenario                   | p50 (ms) | p95 (ms) | p99 (ms) | Gateway overhead p50 / p95 / p99 (ms) |
+| -------------------------- | -------- | -------- | -------- | ------------------------------------- |
+| Cache miss + PII redaction | 4.56     | 10.56    | 18.20    | 1.39 / 3.22 / 8.03                    |
+| Exact Redis cache hit      | 1.23     | 2.03     | 3.61     | — (no upstream call)                  |
+
+p50/p95/p99 are end-to-end client latencies over loopback HTTP. Gateway overhead is the server-reported `x-aegis-overhead-ms` (total time minus upstream time). The miss path includes auth, rate limiting, PII redaction and restoration, the exact and semantic (vector) cache lookups, and telemetry publishing. Hardware: 8 vCPU Intel Xeon VM, Node 22.24. Results vary with hardware and Redis/Postgres latency; run `pnpm benchmark` (`BENCH_REQUESTS`, `BENCH_WARMUP`) in your own environment.
 
 ## Security model
 
@@ -188,6 +232,8 @@ All settings are environment variables and are validated at startup. See [`.env.
 Regex-based detection is high-precision but not perfect (for example, it does not detect personal names). Use `block` mode for workloads that must never send identifiers upstream.
 
 ## Deployment
+
+Step-by-step guides for managed platforms (Cloud Run / App Runner, Vercel, Upstash, Neon / Supabase) are in [DEPLOY.md](DEPLOY.md).
 
 Images for `gateway`, `worker` and `dashboard` are built from `docker/*.Dockerfile`. They are multi-stage builds that run as non-root with `tini` and health checks. Pushing a `v*` tag publishes them to GHCR via `.github/workflows/release.yml`.
 

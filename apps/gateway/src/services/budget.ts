@@ -46,6 +46,16 @@ export class BudgetGuard {
     return { allowed: spentUsd < budgetUsd, spentUsd };
   }
 
+  /** Postgres-only check used when Redis is unavailable. */
+  async checkFromDb(
+    keyId: string,
+    budgetUsd: number | null,
+  ): Promise<{ allowed: boolean; spentUsd: number }> {
+    if (budgetUsd == null) return { allowed: true, spentUsd: 0 };
+    const spentUsd = await monthToDateSpend(this.db, keyId);
+    return { allowed: spentUsd < budgetUsd, spentUsd };
+  }
+
   async record(keyId: string, costUsd: number): Promise<void> {
     if (costUsd <= 0) return;
     await (

@@ -62,9 +62,17 @@ function LoginForm() {
 export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center px-4">
-      <Suspense>
-        <LoginForm />
-      </Suspense>
+      <div className="w-full max-w-sm">
+        <Suspense>
+          <LoginForm />
+        </Suspense>
+        <p className="mt-4 text-center text-sm text-ink-400">
+          Just looking?{" "}
+          <a href="/sandbox" className="text-sky-300 hover:underline">
+            Try the public sandbox
+          </a>
+        </p>
+      </div>
     </div>
   );
 }

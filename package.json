@@ -17,7 +17,9 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "migrate": "pnpm --filter @aegis/db migrate"
+    "migrate": "pnpm --filter @aegis/db migrate",
+    "seed": "pnpm --filter @aegis/db seed",
+    "benchmark": "pnpm --filter @aegis/gateway build && tsx scripts/benchmark.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",
@@ -25,6 +27,7 @@
     "eslint": "^9.17.0",
     "globals": "^15.14.0",
     "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.1",
     "vitest": "^2.1.8"
